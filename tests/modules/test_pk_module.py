@@ -59,7 +59,21 @@ def cross(m, ts, inbound=True, track_id=7, **kw):
 
 # ---------------------------------------------------------------- occupancy hysteresis
 
+def test_space_occupied_after_one_second_by_default(services):
+    m = make_module(services)
+    park(m, 0, 1)                                  # stationary since 0, seen at 0
+    assert sessions(m) == []
+    park(m, 1, 2, still_since=0)                   # 1 s still
+    [s] = sessions(m)
+    assert s.entry_ts == 0 and s.exit_ts is None
+    empty(m, 2, 4)                                 # gone: freed 1 s after it was last seen
+    [s] = sessions(m)
+    assert s.exit_ts == 1 and s.closed_by == "space"
+
+
 def test_space_needs_ten_seconds_still(services):
+    services.settings["pk.occupy_s"] = 10          # the delays are settings; this checks the hysteresis
+    services.settings["pk.free_s"] = 10
     m = make_module(services)
     park(m, 0, 10)                                 # stationary 0..9 s
     assert sessions(m) == []
@@ -73,6 +87,8 @@ def test_space_needs_ten_seconds_still(services):
 
 
 def test_space_free_needs_ten_seconds_absent(services):
+    services.settings["pk.occupy_s"] = 10
+    services.settings["pk.free_s"] = 10
     m = make_module(services)
     park(m, 0, 30)
     empty(m, 30, 39)                               # absent 30..38: last seen 29, 9 s

@@ -5,13 +5,13 @@ import time
 
 from fastapi.testclient import TestClient
 
-ADMIN = {"username": "admin", "password": "admin-pass", "language": "kk", "modules": ["parking"]}
+ADMIN = {"username": "admin", "password": "admin-pass", "language": "kk", "modules": ["yellow_line", "parking"]}
 
 CAMERA = {"name": "Абай / Сатпаев", "location": "Жезқазған", "group": "Street A", "source_type": "rtsp",
           "url": "rtsp://10.0.0.5:554/stream1", "username": "admin", "password": "cam-secret", "preset": "hikvision",
-          "channel": 1, "modules": ["parking"], "enabled": True, "fps_cap": 8, "infer_size": 640}
+          "channel": 1, "modules": ["yellow_line"], "enabled": True, "fps_cap": 8, "infer_size": 640}
 
-ROAD_ZONE = {"id": 0, "camera_id": 0, "kind": "space", "label": "Road",
+ROAD_ZONE = {"id": 0, "camera_id": 0, "kind": "yellow_1_4", "label": "Road",
              "polygon": [[0, 250], [960, 250], [960, 540], [0, 540]], "params": {"grace_s": 60}}
 
 

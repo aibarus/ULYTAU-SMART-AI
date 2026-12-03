@@ -1,13 +1,16 @@
 """Platform-facing overlay entry point (the renderer itself lives in engine/draw.py).
 
     draw_overlay(image, zones, tracks, now, extra=None, zone_states=None) -> new image
+    scale_geometry(zones, tracks, s) -> (zones, tracks)   # full-resolution coordinates -> a resized image's
 
 `extra` is the platform's per-track label map (api/overlay_labels.py):
-{(camera_id, track_id): {"text": "1200 KZT", "state": "due"}} (plain track_id keys are accepted too),
+{(camera_id, track_id): {"text": "1:05/5:00", "state": "counting"}} (plain track_id keys are accepted too),
 plus an optional "__zones__": {zone_id: state} entry with the paid-space states.
 Only tracks that have a label get a chip; every other car is just a thin box (no plate, no "still" timer).
 """
 from __future__ import annotations
+
+from dataclasses import replace
 
 import numpy as np
 
@@ -15,6 +18,17 @@ from engine.draw import draw_overlay as _draw
 from engine.types import Track, Zone
 
 ZONES_KEY = "__zones__"
+
+
+def scale_geometry(zones: list[Zone], tracks: list[Track], s: float) -> tuple[list[Zone], list[Track]]:
+    """Copies of `zones` and `tracks` with coordinates multiplied by `s`, so the overlay can be drawn on the
+    resized live image (crisp lines and text at display resolution) instead of drawn at full resolution and
+    then shrunk. Ids, kinds, labels and params are kept, so per-track / per-zone states still match."""
+    if s == 1.0:
+        return list(zones), list(tracks)
+    zs = [replace(z, polygon=[(x * s, y * s) for x, y in z.polygon]) for z in zones]
+    ts = [replace(t, bbox=tuple(v * s for v in t.bbox)) for t in tracks]
+    return zs, ts
 
 
 def _labels(tracks: list[Track], now: float, extra: dict | None) -> tuple[dict, dict]:

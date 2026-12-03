@@ -34,12 +34,12 @@ def hook():
 
 
 def test_rule_matching():
-    ev = {"type": "zone_enter", "camera_id": 3, "module": "other", "data": {}}
-    assert matches(Rule(1, "zone_enter", [1]), ev)
+    ev = {"type": "violation_candidate", "camera_id": 3, "module": "yellow_line", "data": {}}
+    assert matches(Rule(1, "violation_candidate", [1]), ev)
     assert not matches(Rule(1, "camera_offline", [1]), ev)
-    assert matches(Rule(1, "zone_enter", [1], camera_ids=[3, 4]), ev)
-    assert not matches(Rule(1, "zone_enter", [1], camera_ids=[4]), ev)
-    assert not matches(Rule(1, "zone_enter", [1], module="parking"), ev)
+    assert matches(Rule(1, "violation_candidate", [1], camera_ids=[3, 4]), ev)
+    assert not matches(Rule(1, "violation_candidate", [1], camera_ids=[4]), ev)
+    assert not matches(Rule(1, "violation_candidate", [1], module="parking"), ev)
     full = {"type": "lot_almost_full", "camera_id": 1, "module": "parking", "data": {"occupancy_pct": 80}}
     assert not matches(Rule(1, "lot_almost_full", [1], params={"threshold_pct": 90}), full)
     assert matches(Rule(1, "lot_almost_full", [1], params={"threshold_pct": 75}), full)
@@ -48,14 +48,14 @@ def test_rule_matching():
 
 
 def test_captions_localised():
-    ev = {"type": "zone_enter", "camera_id": 1, "ts": 1795600000, "cls": "car",
-          "body": "sedan", "colour": "white", "data": {"zone_kind": "space", "duration_s": 330, "amount_kzt": 21625}}
+    ev = {"type": "violation_candidate", "camera_id": 1, "ts": 1795600000, "cls": "car",
+          "body": "sedan", "colour": "white", "data": {"zone_kind": "yellow_1_10", "duration_s": 330, "fine_kzt": 21625}}
     kk = caption(ev, translator("kk"), "Абай көш.", "А-1")
     ru = caption(ev, translator("ru"), "Абай көш.", "А-1")
     en = caption(ev, translator("en"), "Абай көш.", "А-1")
-    assert kk.splitlines()[0] == "Аймаққа кірді" and "Көлік" in kk
-    assert ru.splitlines()[0] == "Въехал в зону" and "седан" in ru and "21 625 ₸" in ru
-    assert en.splitlines()[0] == "Entered zone" and "Car · sedan · white" in en and "5:30" in en
+    assert kk.splitlines()[0] == "Жаңа бұзушылық" and "Көлік" in kk
+    assert ru.splitlines()[0] == "Новое нарушение" and "седан" in ru and "21 625 ₸" in ru
+    assert en.splitlines()[0] == "New violation" and "Car · sedan · white" in en and "5:30" in en
 
 
 class MemStore:
@@ -103,7 +103,7 @@ def test_webhook_alert_end_to_end(api, hook):
     cid = ch.json()["id"]
     assert api.post("/api/alert-channels/{}/test".format(cid)).json() == {"ok": True}
     assert received[-1]["type"] == "test"
-    rule = api.post("/api/alert-rules", json={"event_type": "zone_enter", "camera_ids": None, "module": "parking",
+    rule = api.post("/api/alert-rules", json={"event_type": "zone_enter", "camera_ids": None, "module": "yellow_line",
                                               "channel_ids": [cid], "params": {}})
     assert rule.status_code == 201, rule.text
     cam = add_camera(api)

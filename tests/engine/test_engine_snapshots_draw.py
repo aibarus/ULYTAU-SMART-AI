@@ -8,9 +8,9 @@ from engine.pipeline import roi_for
 from engine.types import Frame, Track, TrackUpdate, VehicleClass, Zone
 
 ZONES = [
-    Zone(1, 1, "space", "A", [(10, 10), (200, 10), (200, 60), (10, 60)]),
-    Zone(2, 1, "boundary", "B", [(10, 80), (200, 80), (200, 120), (10, 120)]),
-    Zone(3, 1, "space", "C", [(220, 10), (300, 10), (300, 120), (220, 120)]),
+    Zone(1, 1, "yellow_1_4", "A", [(10, 10), (200, 10), (200, 60), (10, 60)]),
+    Zone(2, 1, "yellow_1_10", "B", [(10, 80), (200, 80), (200, 120), (10, 120)]),
+    Zone(3, 1, "yellow_1_17", "C", [(220, 10), (300, 10), (300, 120), (220, 120)]),
     Zone(4, 1, "space", "7", [(10, 150), (90, 150), (90, 230), (10, 230)], {"tag": "disabled"}),
     Zone(5, 1, "gate", "G", [(100, 200), (300, 200)], {"direction": "in", "in_side": "left"}),
 ]
@@ -24,7 +24,7 @@ def _track():
 
 def test_drawing_all_zone_kinds_and_labels():
     img = np.zeros((240, 320, 3), np.uint8)
-    out = drawing.draw_overlay(img, ZONES, [_track()], now=70.0, extra={(1, 3): {"text": "200 KZT", "state": "due"}})
+    out = drawing.draw_overlay(img, ZONES, [_track()], now=70.0, extra={(1, 3): {"text": "1:08/5:00", "state": "counting"}})
     assert out.shape == img.shape and out.any() and not img.any()
     out2 = drawing.draw_overlay(img, [], [_track()], now=70.0)   # no label: just the thin box
     assert out2.any()
@@ -55,8 +55,8 @@ def test_zone_states_ride_in_extra_and_labels_avoid_each_other():
     assert a and b is None and c and c[1] > a[3]
 
 
-def test_overlay_labels_for_parking():
-    from api.overlay_labels import parking_extra
+def test_overlay_labels_for_parking_and_yellow():
+    from api.overlay_labels import parking_extra, yellow_extra
     st = {"sessions": [
         {"camera_id": 1, "track_id": 5, "space_zone_id": 30, "exit_ts": None, "state": "billable", "amount_kzt": 400, "duration_s": 4000},
         {"camera_id": 1, "track_id": 6, "space_zone_id": 31, "exit_ts": None, "state": "grace", "amount_kzt": 0, "duration_s": 300},
@@ -68,6 +68,8 @@ def test_overlay_labels_for_parking():
     assert ex[(1, 6)] == {"text": "10:00", "state": "taken"}
     assert (1, 7) not in ex and (1, 8) not in ex and (2, 8) not in ex
     assert ex["__zones__"] == {30: "due", 31: "taken"}
+    y = yellow_extra({"timers": [{"track_id": 3, "elapsed_s": 68, "limit_s": 300, "state": "counting"}]}, 1)
+    assert y == {(1, 3): {"text": "1:08/5:00", "state": "counting"}}
 
 
 def test_snapshot_save_and_prune(tmp_path):

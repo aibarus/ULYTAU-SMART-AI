@@ -1,6 +1,6 @@
 // DTOs mirroring docs/contracts.md. Times are unix seconds (UTC), money is integer tenge.
 
-export type ModuleName = 'parking'
+export type ModuleName = 'yellow_line' | 'parking'
 export type Role = 'admin' | 'operator' | 'viewer'
 export type Lang = 'kk' | 'ru' | 'en'
 
@@ -13,7 +13,7 @@ export interface User {
 
 export type SourceType = 'rtsp' | 'mjpeg' | 'snapshot' | 'usb' | 'file'
 export type PresetKey = 'hikvision' | 'dahua' | 'uniview' | 'ezviz'
-export type HealthState = 'online' | 'connecting' | 'offline' | 'disabled'
+export type HealthState = 'online' | 'connecting' | 'offline' | 'disabled' | 'error'
 
 export interface Health {
   state: HealthState
@@ -81,8 +81,33 @@ export interface CameraGroup {
   camera_ids: number[]
 }
 
-export type ZoneKind = 'space' | 'gate' | 'boundary'
+export type ZoneKind = 'yellow_1_4' | 'yellow_1_10' | 'yellow_1_17' | 'space' | 'gate' | 'boundary'
 export type Pt = [number, number]
+
+export interface AutoZoneProposal {
+  kind: 'space' | 'boundary'
+  label: string
+  polygon: Pt[]
+  confidence: number
+  source: 'car' | 'gap' | 'lines' | 'hull'
+  row: string
+}
+export interface AutoZonesResult {
+  zones: AutoZoneProposal[]
+  /** why nothing was proposed: no_frame | no_signal | too_dark | camera_moving | no_vehicles | no_stationary | detector_unavailable */
+  reason: string | null
+  stats: Record<string, unknown>
+  width: number
+  height: number
+}
+
+export interface DivideRowResult {
+  /** one quad (4 corners, frame pixels) per stall, in order along the row */
+  spaces: Pt[][]
+  count: number
+  /** what set the count: lines | cars | cars+lines | default | given */
+  pitch_source: string
+}
 
 export interface Zone {
   id: number
@@ -125,8 +150,18 @@ export interface LiveState {
   modules: Record<string, unknown>
 }
 
+/** Yellow Line timer of one car in one yellow zone (WS `yl_timers`). */
+export type TimerState = 'counting' | 'paused' | 'violation'
+export interface YlTimer {
+  zone_id: number
+  track_id: number
+  elapsed_s: number
+  limit_s: number
+  state: TimerState
+}
+
 export type SnapshotReason =
-  | 'zone_enter' | 'zone_exit'
+  | 'zone_enter' | 'zone_exit' | 'violation_start' | 'violation'
   | 'space_occupied' | 'space_freed' | 'gate_in' | 'gate_out' | 'manual'
 
 export interface Snapshot {
@@ -171,6 +206,62 @@ export interface TimelineBucket {
 export type Category =
   | 'taxi' | 'route' | 'municipal' | 'emergency'
   | 'subscriber' | 'resident' | 'disabled' | 'staff'
+
+export type ViolationStatus = 'pending' | 'confirmed' | 'rejected'
+export type YellowKind = 'yellow_1_4' | 'yellow_1_10' | 'yellow_1_17'
+
+/** A Yellow Line fine candidate (`/api/yellow_line/violations`). */
+export interface Violation {
+  id: number
+  camera_id: number
+  zone_id: number
+  zone_kind: YellowKind
+  zone_label: string
+  track_id: number
+  cls: VehicleClass
+  body: BodyType
+  colour: Colour
+  /** Licence plate read for the car, when one was read; null/absent otherwise. */
+  plate?: string | null
+  plate_conf?: number | null
+  started_ts: number
+  flagged_ts: number
+  ended_ts: number | null
+  duration_s: number
+  status: ViolationStatus
+  reject_reason: string | null
+  /** The same car (by plate) already had a violation before. */
+  repeat?: boolean
+  /** Manual exemption tag (taxi, route…); null when none. */
+  category?: Category | null
+  fine_mrp: number
+  fine_kzt: number
+  snapshot_ids: number[]
+}
+
+export interface ViolationQuery {
+  status?: ViolationStatus
+  camera_id?: number
+  from?: number
+  to?: number
+  limit?: number
+  offset?: number
+}
+
+export interface YlStats {
+  by_zone_kind: Record<string, number>
+  by_hour: number[]
+  confirmed: number
+  rejected: number
+  pending: number
+}
+
+export interface YlSettings {
+  grace_1_4: number
+  limit_1_10: number
+  grace_1_17: number
+  congestion_pct: number
+}
 
 export type SessionState = 'grace' | 'billable' | 'closed'
 export interface SessionDTO {
@@ -267,7 +358,7 @@ export interface AlertChannel {
 }
 
 export type AlertEventType =
-  | 'lot_almost_full' | 'camera_offline'
+  | 'violation_candidate' | 'lot_almost_full' | 'camera_offline'
 export interface AlertRule {
   id: number
   event_type: AlertEventType
@@ -301,6 +392,8 @@ export interface Settings {
   modules_enabled: ModuleName[]
   mrp_kzt: number
   retention_days: number
+  /** Yellow Line timers; optional so an older server without the module still loads. */
+  yl?: YlSettings
   engine: { workers: number; cpu_budget_pct: number }
 }
 
@@ -332,6 +425,7 @@ export interface WsMessages {
   tracks: { camera_id: number; ts: number; tracks: TrackDTO[] }
   event: EventDTO
   camera_health: { camera_id: number; health: Health }
+  yl_timers: { camera_id: number; items: YlTimer[] }
   pk_sessions: { items: SessionDTO[] }
   test_progress: { job_id: string; progress: number; state: JobState }
 }

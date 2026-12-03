@@ -1,7 +1,8 @@
-"""Vehicle description: colour (HSV analysis of the body) and body type (zero-shot CLIP, ONNX).
+"""Vehicle description: colour (body pixels, scene white balance) and body type (zero-shot CLIP, ONNX).
 
 Public:
-    colour_of(crop_bgr) -> (Colour, confidence)            pure, cheap
+    colour_of(crop_bgr, tone=None) -> (Colour, confidence)  pure, cheap
+    scene_tone(frame_bgr) -> SceneTone                      the camera's colour cast and brightness
     BodyClassifier.shared().classify(crop) -> (BodyType, conf)   lazy, skipped if the model is missing
     AttributeManager                                         per camera, once per track on its best crop
 """
@@ -21,6 +22,57 @@ from engine.types import BodyType, Colour, Track, VehicleAttrs, VehicleClass
 log = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------ colour
+
+class SceneTone:
+    """The camera's colour cast and brightness, measured on the whole frame.
+
+    Dusk, LED or sodium light and cheap sensors tint the whole picture (often blue); without
+    correcting that, every white, silver and grey car reads as "blue". `gains` (B, G, R) is a
+    grey-world white balance; `l_ref` is the frame's bright end (98th percentile of LAB lightness),
+    so white / silver / grey are judged relative to the scene, not to an absolute 255."""
+
+    __slots__ = ("gains", "l_ref")
+
+    def __init__(self, gains=(1.0, 1.0, 1.0), l_ref: float = 242.0):
+        self.gains = np.asarray(gains, np.float32)
+        self.l_ref = float(l_ref)
+
+    def blend(self, other: "SceneTone", a: float = 0.3) -> "SceneTone":
+        return SceneTone(self.gains * (1 - a) + other.gains * a, self.l_ref * (1 - a) + other.l_ref * a)
+
+
+NEUTRAL_TONE = SceneTone()
+
+
+def scene_tone(frame: np.ndarray) -> SceneTone:
+    """Grey-world gains and bright-end lightness of a frame (~0.2 ms on a 96x54 thumbnail)."""
+    if frame is None or frame.size == 0 or frame.ndim != 3:
+        return NEUTRAL_TONE
+    small = cv2.resize(frame, (96, 54), interpolation=cv2.INTER_AREA)
+    px = small.reshape(-1, 3).astype(np.float32)
+    v = px.mean(1)
+    keep = px[(v > 25) & (v < 235)]              # ignore black and blown-out pixels
+    if len(keep) < 50:
+        return NEUTRAL_TONE
+    m = keep.mean(0)
+    gains = np.clip(m.mean() / np.maximum(m, 1.0), 0.65, 1.5)
+    balanced = np.clip(small.astype(np.float32) * gains, 0, 255).astype(np.uint8)
+    l98 = float(np.percentile(cv2.cvtColor(balanced, cv2.COLOR_BGR2LAB)[..., 0], 98))
+    return SceneTone(gains, float(np.clip(l98, 120.0, 255.0)))
+
+
+_ACHROMATIC_CHROMA = 12.0  # LAB chroma below this (after white balance) is white/silver/grey/black
+
+
+def _achromatic_name(l_rel: float) -> Colour:
+    if l_rel >= 0.8:
+        return Colour.white
+    if l_rel >= 0.56:
+        return Colour.silver
+    if l_rel >= 0.2:
+        return Colour.grey
+    return Colour.black
+
 
 _CHROMATIC_WEIGHT = 1.6   # coloured pixels are rarer (reflections grey a car out), so count them more
 
@@ -80,13 +132,18 @@ def _background_mask(crop: np.ndarray, centre: np.ndarray) -> np.ndarray:
     return (d > 14.0).reshape(centre.shape[:2])
 
 
-def colour_of(crop: np.ndarray, mask_background: bool = True) -> tuple[Colour, float]:
-    """Dominant body colour of a vehicle crop (BGR). Returns (Colour, share of the winning name)."""
+def colour_of(crop: np.ndarray, mask_background: bool = True,
+              tone: SceneTone | None = None) -> tuple[Colour, float]:
+    """Dominant body colour of a vehicle crop (BGR). Returns (Colour, share of the winning name).
+    `tone` (from scene_tone of the whole frame) removes the camera's colour cast first."""
     if crop is None or crop.size == 0 or min(crop.shape[:2]) < 8:
         return Colour.unknown, 0.0
     if max(crop.shape[:2]) > 160:  # speed: colour does not need resolution
         s = 160 / max(crop.shape[:2])
         crop = cv2.resize(crop, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    tone = tone or NEUTRAL_TONE
+    if not np.allclose(tone.gains, 1.0):
+        crop = np.clip(crop.astype(np.float32) * tone.gains, 0, 255).astype(np.uint8)
     centre = body_region(crop)
     if centre.size == 0:
         return Colour.unknown, 0.0
@@ -95,6 +152,17 @@ def colour_of(crop: np.ndarray, mask_background: bool = True) -> tuple[Colour, f
         m = _background_mask(crop, centre)
         if m.mean() > 0.2:  # if the car looks like the road, the mask would remove the car: keep all
             mask = m
+    # grey-ish body (low LAB chroma): a white / silver / grey / black car, named by lightness relative
+    # to the scene. HSV saturation alone is unreliable here: a slight tint on a grey car reads as blue.
+    lab = cv2.cvtColor(centre, cv2.COLOR_BGR2LAB)[mask].astype(np.float32)
+    if lab.size == 0:
+        return Colour.unknown, 0.0
+    chroma = np.hypot(lab[:, 1] - 128.0, lab[:, 2] - 128.0)
+    if float(np.percentile(chroma, 60)) < _ACHROMATIC_CHROMA:
+        l_rel = lab[:, 0] / tone.l_ref
+        name = _achromatic_name(float(np.median(l_rel)))
+        share = float(np.mean([_achromatic_name(float(x)) == name for x in np.percentile(l_rel, (30, 40, 50, 60, 70))]))
+        return name, round(max(0.5, share), 3)
     hsv = cv2.cvtColor(centre, cv2.COLOR_BGR2HSV)
     hh = hsv[..., 0][mask].astype(np.float32)
     ss = hsv[..., 1][mask].astype(np.float32) / 255.0
@@ -257,9 +325,19 @@ class AttributeManager:
         self.sync = sync
         self.use_clip = use_clip
         self._st: dict[int, dict] = {}
+        self.tone: SceneTone | None = None
+        self._tone_n = 0
+
+    def _update_tone(self, image: np.ndarray) -> None:
+        """Re-measure the scene's colour cast every 10 frames (light changes slowly), smoothed."""
+        self._tone_n += 1
+        if self.tone is None or self._tone_n % 10 == 0:
+            t = scene_tone(image)
+            self.tone = t if self.tone is None else self.tone.blend(t)
 
     def process(self, image: np.ndarray, tracks: list[Track]) -> None:
         H, W = image.shape[:2]
+        self._update_tone(image)
         for t in tracks:
             st = self._st.get(t.track_id)
             if st is None:
@@ -275,7 +353,7 @@ class AttributeManager:
                 if q > st["q"] * 1.15 and not st["body_done"]:
                     st["q"] = q
                     st["crop"] = image[y1:y2, x1:x2].copy()
-                    attrs.colour = colour_of(st["crop"])[0]
+                    attrs.colour = colour_of(st["crop"], tone=self.tone)[0]
                 elif st["body_done"] and st["n"] % self.resample_every == 0:
                     self._resample(st, attrs, image[y1:y2, x1:x2])
             if not st["body_done"] and st["crop"] is not None and st["n"] >= self.mature_frames:
@@ -284,7 +362,7 @@ class AttributeManager:
 
     def _resample(self, st: dict, attrs: VehicleAttrs, crop: np.ndarray) -> None:
         votes = st["votes"]
-        votes.append(colour_of(crop)[0])
+        votes.append(colour_of(crop, tone=self.tone)[0])
         del votes[:-self.vote_n]
         if len(votes) < 3:
             return

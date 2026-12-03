@@ -8,12 +8,15 @@ from engine.types import Track, Zone
 
 # BGR
 KIND_COLOURS = {
+    "yellow_1_4": (0, 200, 255),
+    "yellow_1_10": (0, 215, 255),
+    "yellow_1_17": (0, 170, 255),
     "space": (200, 160, 60),
     "gate": (220, 220, 220),
     "boundary": (150, 150, 150),
 }
 STATE_COLOURS = {"taken": (90, 200, 90), "due": (40, 40, 230),
-                 "paused": (180, 180, 180),
+                 "counting": (0, 190, 255), "paused": (180, 180, 180), "violation": (40, 40, 230),
                  "occupied": (60, 60, 220), "free": (90, 200, 90), "billable": (40, 40, 230), "grace": (0, 190, 255)}
 
 

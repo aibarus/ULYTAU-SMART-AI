@@ -58,7 +58,7 @@ def main() -> None:
         while eng.latest_frame(1) is None:
             time.sleep(0.1)
         h, w = eng.latest_frame(1).shape[:2]
-        eng.set_zones(1, [Zone(1, 1, "space", "A", [(0, h * 0.45), (w, h * 0.45), (w, h), (0, h)])])
+        eng.set_zones(1, [Zone(1, 1, "yellow_1_10", "A", [(0, h * 0.45), (w, h * 0.45), (w, h), (0, h)])])
     t0 = time.time()
     while time.time() - t0 < a.seconds:
         time.sleep(1)

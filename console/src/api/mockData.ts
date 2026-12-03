@@ -27,15 +27,15 @@ export function seedCameras(): CameraSeed[] {
   return [
     {
       scene: 'street',
-      camera: { ...base, id: 1, name: 'Сәтпаев даңғ. / Абай көш.', location: 'Сәтпаев қ., Қ. Сәтпаев даңғылы 42', group: 'Сәтпаев · көшелер', preset: 'hikvision', url: 'rtsp://admin:***@10.20.1.11:554/Streaming/Channels/101', modules: ['parking'], health: online(7.9, 118) },
+      camera: { ...base, id: 1, name: 'Сәтпаев даңғ. / Абай көш.', location: 'Сәтпаев қ., Қ. Сәтпаев даңғылы 42', group: 'Сәтпаев · көшелер', preset: 'hikvision', url: 'rtsp://admin:***@10.20.1.11:554/Streaming/Channels/101', modules: ['yellow_line'], health: online(7.9, 118) },
     },
     {
       scene: 'busstop',
-      camera: { ...base, id: 2, name: '«Орталық базар» аялдамасы', location: 'Сәтпаев қ., Абай көшесі 17', group: 'Сәтпаев · көшелер', preset: 'dahua', url: 'rtsp://admin:***@10.20.1.12:554/cam/realmonitor?channel=1&subtype=0', modules: ['parking'], health: online(7.6, 134) },
+      camera: { ...base, id: 2, name: '«Орталық базар» аялдамасы', location: 'Сәтпаев қ., Абай көшесі 17', group: 'Сәтпаев · көшелер', preset: 'dahua', url: 'rtsp://admin:***@10.20.1.12:554/cam/realmonitor?channel=1&subtype=0', modules: ['yellow_line'], health: online(7.6, 134) },
     },
     {
       scene: 'street',
-      camera: { ...base, id: 3, name: 'Алашахан даңғ. / Бейбітшілік', location: 'Жезқазған қ., Алашахан даңғылы 28', group: 'Жезқазған · көшелер', preset: 'uniview', url: 'rtsp://admin:***@10.30.2.21:554/unicast/c1/s0/live', modules: ['parking'], health: online(6.8, 162) },
+      camera: { ...base, id: 3, name: 'Алашахан даңғ. / Бейбітшілік', location: 'Жезқазған қ., Алашахан даңғылы 28', group: 'Жезқазған · көшелер', preset: 'uniview', url: 'rtsp://admin:***@10.30.2.21:554/unicast/c1/s0/live', modules: ['yellow_line', 'parking'], health: online(6.8, 162) },
     },
     {
       scene: 'lot',
@@ -47,7 +47,7 @@ export function seedCameras(): CameraSeed[] {
     },
     {
       scene: 'street',
-      camera: { ...base, id: 6, name: 'Желтоқсан көш. / Сейфуллин', location: 'Жезқазған қ., Желтоқсан көшесі 11', group: 'Жезқазған · көшелер', preset: 'dahua', url: 'rtsp://admin:***@10.30.2.26:554/cam/realmonitor?channel=1&subtype=0', modules: ['parking'], health: { state: 'offline', fps: 0, latency_ms: 0, last_frame_ts: 0, error: 'No route to host' } },
+      camera: { ...base, id: 6, name: 'Желтоқсан көш. / Сейфуллин', location: 'Жезқазған қ., Желтоқсан көшесі 11', group: 'Жезқазған · көшелер', preset: 'dahua', url: 'rtsp://admin:***@10.30.2.26:554/cam/realmonitor?channel=1&subtype=0', modules: ['yellow_line'], health: { state: 'offline', fps: 0, latency_ms: 0, last_frame_ts: 0, error: 'No route to host' } },
     },
   ]
 }
@@ -78,7 +78,13 @@ function lotRow(camera_id: number, prefix: string, n: number, x0: number, w: num
 
 export function seedZones(): Zone[] {
   return [
+    z(1, 'yellow_1_4', '1.4 · Абай бұрышы', kerbStrip(40, 572), { grace_s: 60 }),
+    z(1, 'yellow_1_10', '1.10 · дүкен алды', kerbStrip(660, 1240), { grace_s: 300 }),
     z(1, 'boundary', 'Талдау аймағы', [[0, 320], [1280, 290], [1280, 660], [0, 712]]),
+    z(2, 'yellow_1_17', '1.17 · аялдама', kerbStrip(300, 980, 96), { grace_s: 30 }),
+    z(2, 'yellow_1_4', '1.4 · аялдамадан кейін', kerbStrip(1010, 1270), { grace_s: 60 }),
+    z(3, 'yellow_1_10', '1.10 · мектеп алды', kerbStrip(60, 600), { grace_s: 300 }),
+    z(6, 'yellow_1_4', '1.4 · бағдаршам алды', kerbStrip(120, 900), { grace_s: 60 }),
     ...[0, 1, 2, 3].map((i) => z(3, 'space', `P-0${i + 1}`, kerbStrip(680 + i * 145, 680 + (i + 1) * 145, 96), { tag: i === 0 ? 'disabled' : 'regular' })),
     ...lotRow(4, 'A', 8, 50, 146, 190, 370, 18, { 1: 'disabled', 8: 'ev' }),
     ...lotRow(4, 'B', 8, 30, 152, 470, 690, 10, { 1: 'reserved' }),
@@ -150,7 +156,8 @@ export function seedTariff(): Tariff {
 
 export function seedSettings(): Settings {
   return {
-    language_default: 'kk', modules_enabled: ['parking'], mrp_kzt: 4325, retention_days: 14,
+    language_default: 'kk', modules_enabled: ['yellow_line', 'parking'], mrp_kzt: 4325, retention_days: 14,
+    yl: { grace_1_4: 60, limit_1_10: 300, grace_1_17: 30, congestion_pct: 60 },
     engine: { workers: 2, cpu_budget_pct: 80 },
   }
 }
@@ -165,6 +172,7 @@ export function seedChannels(): AlertChannel[] {
 
 export function seedRules(): AlertRule[] {
   return [
+    { id: 1, event_type: 'violation_candidate', camera_ids: null, module: 'yellow_line', channel_ids: [1], params: {} },
     { id: 2, event_type: 'lot_almost_full', camera_ids: [4], module: 'parking', channel_ids: [1, 3], params: { threshold_pct: 90 } },
     { id: 4, event_type: 'camera_offline', camera_ids: null, module: null, channel_ids: [1, 2], params: {} },
   ]

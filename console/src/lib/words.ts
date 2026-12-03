@@ -1,4 +1,5 @@
 import { useI18n } from 'vue-i18n'
+import type { ZoneKind } from '../api/types'
 
 /** Translators for enum values (`enum.<type>.<value>`) and the "Car · sedan · blue" description. */
 export function useWords() {
@@ -18,6 +19,9 @@ export function useWords() {
     const name = out ? out.charAt(0).toLocaleUpperCase() + out.slice(1) : t('car.unknown')
     return x.plate && x.plate !== 'NA' ? `${name} · ${x.plate}` : name
   }
+  /** Road-marking number of a yellow zone kind ("1.4", "1.10", "1.17"); empty for other kinds. */
+  const zoneCode = (k: ZoneKind | string): string =>
+    k === 'yellow_1_4' ? '1.4' : k === 'yellow_1_10' ? '1.10' : k === 'yellow_1_17' ? '1.17' : ''
   /** Plain durations: "10 с", "6 мин", "1 ч 5 мин". Seconds only under a minute. */
   const duration = (s: number): string => {
     const total = Math.max(0, Math.floor(s))
@@ -36,5 +40,5 @@ export function useWords() {
     if (d < 86400) return t('time.h_ago', { n: Math.floor(d / 3600) })
     return t('time.d_ago', { n: Math.floor(d / 86400) })
   }
-  return { en, describe, duration, about, ago }
+  return { en, describe, zoneCode, duration, about, ago }
 }

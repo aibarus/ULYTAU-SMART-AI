@@ -1,6 +1,14 @@
 import type { Pt, Zone, ZoneKind } from '../api/types'
 
-export const ALL_KINDS: ZoneKind[] = ['space', 'boundary', 'gate']
+export const YELLOW_KINDS = ['yellow_1_4', 'yellow_1_10', 'yellow_1_17'] as const
+export const ALL_KINDS: ZoneKind[] = [...YELLOW_KINDS, 'space', 'boundary', 'gate']
+
+export function isYellow(k: ZoneKind | string): k is (typeof YELLOW_KINDS)[number] {
+  return k === 'yellow_1_4' || k === 'yellow_1_10' || k === 'yellow_1_17'
+}
+
+/** Built-in timer of a yellow kind when neither the zone nor the site settings give one (docs/rules-kz.md). */
+export const YELLOW_DEFAULT_S: Record<(typeof YELLOW_KINDS)[number], number> = { yellow_1_4: 60, yellow_1_10: 300, yellow_1_17: 30 }
 
 export function pointsAttr(poly: Pt[]): string {
   return poly.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')

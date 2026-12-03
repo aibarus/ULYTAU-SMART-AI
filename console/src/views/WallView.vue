@@ -7,6 +7,8 @@ import CameraFeedCard from '../components/CameraFeedCard.vue'
 import HealthStrip from '../components/HealthStrip.vue'
 import StateBlock from '../components/StateBlock.vue'
 import Icon from '../components/Icon.vue'
+import YlLedger from '../components/YlLedger.vue'
+import ZoneSwatch from '../components/ZoneSwatch.vue'
 
 const live = useLive()
 const s = useSession()
@@ -45,6 +47,8 @@ const pages = computed(() => Math.max(1, Math.ceil(visible.value.length / size.v
 const shown = computed(() => visible.value.slice(page.value * size.value, (page.value + 1) * size.value))
 const cols = computed(() => Math.sqrt(size.value))
 const problems = computed(() => visible.value.filter((camera) => camera.enabled && camera.health.state !== 'online'))
+/** The yellow-line review queue sits beside the tiles when a shown camera watches yellow markings. */
+const hasYl = computed(() => visible.value.some((camera) => camera.modules.includes('yellow_line')))
 const online = computed(() => visible.value.filter((camera) => camera.enabled && camera.health.state === 'online').length)
 watch(pages, (count) => { if (page.value >= count) page.value = count - 1 })
 </script>
@@ -94,10 +98,20 @@ watch(pages, (count) => { if (page.value >= count) page.value = count - 1 })
           <li><span class="sample outline" />{{ t('wall.overlay_space') }}</li>
           <li><span class="sample parked" />{{ t('wall.overlay_parked') }}</li>
           <li><span class="sample billable" />{{ t('wall.overlay_billable') }}</li>
+          <template v-if="hasYl">
+            <li><ZoneSwatch kind="yellow_1_4" :width="26" />{{ t('wall.overlay_yl_1_4') }}</li>
+            <li><ZoneSwatch kind="yellow_1_10" :width="26" />{{ t('wall.overlay_yl_1_10') }}</li>
+            <li><ZoneSwatch kind="yellow_1_17" :width="26" />{{ t('wall.overlay_yl_1_17') }}</li>
+            <li><span class="sample yl-count" />{{ t('cameras.legend_count') }}</li>
+            <li><span class="sample yl-due" />{{ t('cameras.legend_due') }}</li>
+          </template>
         </ul>
       </details>
-      <div class="tiles" :style="{ '--cols': cols }">
-        <CameraFeedCard v-for="camera in shown" :key="camera.id" :camera="camera" :compact="size > 1" />
+      <div class="wall-body" :class="{ 'has-rail': hasYl }">
+        <div class="tiles" :style="{ '--cols': cols }">
+          <CameraFeedCard v-for="camera in shown" :key="camera.id" :camera="camera" :compact="size > 1" />
+        </div>
+        <aside v-if="hasYl" class="surface-card yl-rail"><YlLedger :limit="8" /></aside>
       </div>
     </StateBlock>
   </div>
@@ -117,7 +131,15 @@ watch(pages, (count) => { if (page.value >= count) page.value = count - 1 })
 .sample { width: 15px; height: 11px; flex: none; border: 2px solid var(--line-field); border-radius: 3px; }
 .sample.parked { border-color: var(--frame-ok); background: var(--ok-soft); }
 .sample.billable { border-color: var(--frame-paid); background: var(--paid-soft); }
+.sample.yl-count { border-color: var(--zone-count); background: rgb(var(--zone-count-rgb) / 0.2); }
+.sample.yl-due { border-color: var(--zone-due); background: rgb(var(--zone-due-rgb) / 0.2); }
 .tiles { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 16px; }
+.wall-body.has-rail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 22%); gap: 20px; align-items: start; }
+.yl-rail { position: sticky; top: calc(var(--top-height) + 16px); max-height: calc(100dvh - var(--top-height) - 32px); overflow-y: auto; }
+@media (max-width: 1100px) {
+  .wall-body.has-rail { grid-template-columns: minmax(0, 1fr); }
+  .yl-rail { position: static; max-height: none; }
+}
 @media (max-width: 1240px) {
   .tiles { grid-template-columns: repeat(min(var(--cols), 3), minmax(0, 1fr)); }
 }

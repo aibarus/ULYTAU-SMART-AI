@@ -15,6 +15,40 @@ _T: dict[str, dict[str, str]] = {
     "yes": {"kk": "иә", "ru": "да", "en": "yes"},
     "no": {"kk": "жоқ", "ru": "нет", "en": "no"},
     "category": {"kk": "Санат", "ru": "Категория", "en": "Category"},
+    "plate": {"kk": "Нөмір", "ru": "Госномер", "en": "Plate"},
+    # yellow line
+    "yl.title": {"kk": "Бұзушылық дәлелі", "ru": "Доказательство нарушения", "en": "Violation evidence"},
+    "yl.zone": {"kk": "Аймақ", "ru": "Зона", "en": "Zone"},
+    "yl.meaning": {"kk": "Құқықтық мағынасы", "ru": "Правовое значение", "en": "Legal meaning"},
+    "yl.started": {"kk": "Тоқтау басталды", "ru": "Начало остановки", "en": "Stop started"},
+    "yl.flagged": {"kk": "Бұзушылық тіркелді", "ru": "Нарушение зафиксировано", "en": "Flagged"},
+    "yl.ended": {"kk": "Аяқталды", "ru": "Окончание", "en": "Ended"},
+    "yl.limit": {"kk": "Рұқсат етілген уақыт", "ru": "Допустимое время", "en": "Allowed time"},
+    "yl.fine_ref": {"kk": "Айыппұл (анықтама)", "ru": "Штраф (справочно)", "en": "Fine (reference)"},
+    "yl.reject_reason": {"kk": "Қабылдамау себебі", "ru": "Причина отклонения", "en": "Reject reason"},
+    "yl.description": {"kk": "Сипаттама", "ru": "Описание", "en": "Description"},
+    "yl.photo_start": {"kk": "Тоқтаудың басы", "ru": "Начало остановки", "en": "Stop started"},
+    "yl.photo_flag": {"kk": "Шектен асқан сәт", "ru": "Превышение лимита", "en": "Limit exceeded"},
+    "yl.candidate_note": {
+        "kk": "үміткер, оператордың растауын қажет етеді",
+        "ru": "кандидат, требует подтверждения оператора",
+        "en": "candidate, requires operator confirmation",
+    },
+    "yl.disclaimer": {
+        "kk": "Жүйе айыппұл салмайды: ол оператор тексеретін ықтимал бұзушылықтарды белгілейді. "
+              "Айыппұл сомасы тек анықтама үшін (ӘҚБтК 597-бап).",
+        "ru": "Система не выносит штрафы: она отмечает возможные нарушения для проверки оператором. "
+              "Сумма штрафа указана справочно (КоАП РК, ст. 597).",
+        "en": "The system does not issue fines: it flags possible violations for an operator to review. "
+              "The fine is shown for reference only (Code of Administrative Offences, art. 597).",
+    },
+    "yl.mrp": {"kk": "АЕК", "ru": "МРП", "en": "MRP"},
+    "yl.repeat": {"kk": "бір жыл ішінде қайталанған", "ru": "повторно в течение года", "en": "repeat within a year"},
+    "yl.law": {
+        "kk": "ҚР Жол жүрісі қағидалары (ІІМ 30.06.2023 №534 бұйрығы), 2-қосымша",
+        "ru": "Правила дорожного движения РК (приказ МВД от 30.06.2023 №534), приложение 2",
+        "en": "Traffic Rules of Kazakhstan (MIA Order No. 534 of 30.06.2023), Appendix 2",
+    },
     "csv.id": {"kk": "id", "ru": "id", "en": "id"},
     # parking
     "pk.title": {"kk": "Тұрақ түбіртегі", "ru": "Квитанция за парковку", "en": "Parking receipt"},
@@ -68,6 +102,33 @@ _T: dict[str, dict[str, str]] = {
     "enum.colour.beige": {"kk": "беж", "ru": "бежевый", "en": "beige"},
     "enum.colour.orange": {"kk": "қызғылт сары", "ru": "оранжевый", "en": "orange"},
     "enum.colour.unknown": {"kk": "белгісіз", "ru": "неизвестно", "en": "unknown"},
+    "enum.zone.yellow_1_4": {"kk": "1.4 тұтас сары сызық", "ru": "1.4 сплошная жёлтая линия", "en": "1.4 solid yellow line"},
+    "enum.zone.yellow_1_10": {"kk": "1.10 үзік сары сызық", "ru": "1.10 прерывистая жёлтая линия", "en": "1.10 dashed yellow line"},
+    "enum.zone.yellow_1_17": {"kk": "1.17 сары ирек сызық", "ru": "1.17 жёлтая зигзагообразная линия", "en": "1.17 yellow zigzag"},
+    "legal.yellow_1_4": {
+        "kk": "Тоқтауға тыйым салынған (3.27 белгісімен бірге). Тоқтау рұқсат етілген уақыттан ұзақ болғанда белгіленеді.",
+        "ru": "Остановка запрещена (вместе со знаком 3.27). Отмечается, если машина стоит дольше допустимого времени.",
+        "en": "Stopping prohibited (with sign 3.27). Flagged when a car stands longer than the allowed time.",
+    },
+    "legal.yellow_1_10": {
+        "kk": "Тұраққа қоюға тыйым салынған (3.28–3.30 белгілерімен). 5 минутқа дейін тоқтауға болады; "
+              "5 минуттан ұзақ тұру тұраққа қою болып саналады.",
+        "ru": "Стоянка запрещена (со знаками 3.28–3.30). Остановка до 5 минут разрешена; "
+              "более 5 минут считается стоянкой.",
+        "en": "Parking prohibited (with signs 3.28–3.30). Stopping up to 5 minutes is allowed; "
+              "more than 5 minutes counts as parking.",
+    },
+    "legal.yellow_1_17": {
+        "kk": "Бағыттық көлік аялдамасы немесе такси тұрағы. ЖҚЕ 87(7)-т.: алаңда және одан 15 м жақын "
+              "тоқтауға тыйым салынған, M2/M3 автобустарынан басқа. Такси мен бағыттық көлік босатылған.",
+        "ru": "Остановка маршрутного транспорта или стоянка такси. П. 87(7) ПДД: остановка на площадке и ближе "
+              "15 м от неё запрещена, кроме автобусов M2/M3. Такси и маршрутный транспорт освобождены.",
+        "en": "Route-transport stop or taxi stand. Rules §87(7): stopping on the area and within 15 m of it is "
+              "prohibited, except M2/M3 buses. Taxis and route transport are exempt.",
+    },
+    "enum.vstatus.pending": {"kk": "қаралуда", "ru": "на проверке", "en": "pending"},
+    "enum.vstatus.confirmed": {"kk": "расталды", "ru": "подтверждено", "en": "confirmed"},
+    "enum.vstatus.rejected": {"kk": "қабылданбады", "ru": "отклонено", "en": "rejected"},
     "enum.sstate.grace": {"kk": "тегін кезең", "ru": "бесплатный период", "en": "grace"},
     "enum.sstate.billable": {"kk": "ақылы", "ru": "платно", "en": "billable"},
     "enum.sstate.closed": {"kk": "жабық", "ru": "закрыта", "en": "closed"},

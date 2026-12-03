@@ -7,7 +7,9 @@ import { useSession } from '../stores/session'
 import { useToast } from '../stores/toast'
 import { errorText, useAsync } from '../lib/useAsync'
 import { LANGS } from '../i18n'
+import { formatKzt } from '../lib/format'
 import StateBlock from '../components/StateBlock.vue'
+import ZoneSwatch from '../components/ZoneSwatch.vue'
 
 const s = useSession()
 const toast = useToast()
@@ -74,8 +76,24 @@ async function changePassword(): Promise<void> {
           </div>
           <div class="field">
             <span>{{ t('settings.modules') }}</span>
+            <label class="check"><input v-model="form.modules_enabled" type="checkbox" value="yellow_line" />{{ t('module.yellow_line') }}</label>
             <label class="check"><input v-model="form.modules_enabled" type="checkbox" value="parking" />{{ t('module.parking') }}</label>
           </div>
+        </fieldset>
+
+        <fieldset v-if="form.yl">
+          <legend>{{ t('module.yellow_line') }}</legend>
+          <div class="grid-form">
+            <label class="field"><span class="yl-label"><ZoneSwatch kind="yellow_1_4" :width="26" />{{ t('settings.grace_1_4') }}</span><input v-model.number="form.yl.grace_1_4" class="input num" type="number" min="10" max="600" /></label>
+            <label class="field"><span class="yl-label"><ZoneSwatch kind="yellow_1_10" :width="26" />{{ t('settings.limit_1_10') }}</span><input v-model.number="form.yl.limit_1_10" class="input num" type="number" min="60" max="3600" /></label>
+            <label class="field"><span class="yl-label"><ZoneSwatch kind="yellow_1_17" :width="26" />{{ t('settings.grace_1_17') }}</span><input v-model.number="form.yl.grace_1_17" class="input num" type="number" min="5" max="600" /></label>
+            <label class="field"><span>{{ t('settings.congestion') }}</span><input v-model.number="form.yl.congestion_pct" class="input num" type="number" min="30" max="100" /></label>
+          </div>
+          <p class="hint">{{ t('settings.yl_hint') }}</p>
+          <div class="grid-form">
+            <label class="field"><span>{{ t('settings.mrp') }}</span><input v-model.number="form.mrp_kzt" class="input num" type="number" min="1000" step="1" /></label>
+          </div>
+          <p class="hint num">{{ t('settings.mrp_hint', { five: formatKzt(form.mrp_kzt * 5), one: formatKzt(form.mrp_kzt) }) }}</p>
         </fieldset>
 
         <fieldset>
@@ -117,6 +135,11 @@ async function changePassword(): Promise<void> {
   flex-direction: column;
   gap: 24px;
   max-width: 900px;
+}
+.yl-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 fieldset {
   min-inline-size: 0;

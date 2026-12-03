@@ -14,6 +14,7 @@ from sqlmodel import Session, col, select
 
 from ..auth import operator, viewer
 from ..context import AppContext, get_ctx
+from ..engine_adapter import unavailable_message
 from ..jobs import events_csv, probe_video
 from ..models import JobRow
 from .cameras import ZONE_KINDS
@@ -77,7 +78,7 @@ def _parse_modules(raw: str) -> list[str]:
             raise HTTPException(422, "modules must be a list") from None
     else:
         items = [m.strip() for m in raw.split(",") if m.strip()]
-    mods = [m for m in items if m in ("parking",)]
+    mods = [m for m in items if m in ("yellow_line", "parking")]
     if not mods:
         raise HTTPException(422, "choose at least one module")
     return mods
@@ -90,7 +91,7 @@ def list_jobs(ctx: AppContext = Depends(get_ctx)):
 
 
 @router.post("/jobs", dependencies=[Depends(operator)], status_code=201)
-async def create_job(video: UploadFile = File(...), modules: str = Form("parking"),
+async def create_job(video: UploadFile = File(...), modules: str = Form("yellow_line,parking"),
                      speedup: float = Form(1.0), zones: str | None = Form(None), ctx: AppContext = Depends(get_ctx)):
     mods = _parse_modules(modules)
     if not 1 <= speedup <= 60:
@@ -164,6 +165,8 @@ def start_job(job_id: str, ctx: AppContext = Depends(get_ctx)):
     j = _job(ctx, job_id)
     if j.state == "processing":
         raise HTTPException(409, "the job is already processing")
+    if ctx.adapter.error:
+        raise HTTPException(503, unavailable_message(ctx.adapter.error))
     ctx.jobs.start(job_id)
     return {"ok": True, "state": "processing"}
 

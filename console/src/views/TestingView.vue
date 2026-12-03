@@ -23,7 +23,7 @@ function at(sec: number): string {
 type Stage = 'upload' | 'zones' | 'processing' | 'done'
 const stage = ref<Stage>('upload')
 const file = ref<File | null>(null)
-const modules = ref<ModuleName[]>(['parking'])
+const modules = ref<ModuleName[]>(['yellow_line', 'parking'])
 const speedup = ref(10)
 const jobId = ref<string | null>(null)
 const zones = ref<Zone[]>([])
@@ -45,7 +45,7 @@ function stopWatching(): void {
 }
 
 const kinds = computed<ZoneKind[]>(() => ALL_KINDS.filter((k) =>
-  k === 'space' || k === 'gate' ? modules.value.includes('parking') : true))
+  k.startsWith('yellow') ? modules.value.includes('yellow_line') : k === 'space' || k === 'gate' ? modules.value.includes('parking') : true))
 
 function pick(f: File | null | undefined): void {
   error.value = null
@@ -203,6 +203,7 @@ function seek(tSec: number): void {
     void video.value.play().catch(() => undefined)
   }
 }
+const violations = computed(() => events.value.filter((e) => e.type === 'violation_candidate').length)
 const closed = computed(() => events.value.filter((e) => e.type === 'session_close'))
 const revenue = computed(() => closed.value.reduce((a, e) => a + Number(e.data.amount_kzt ?? 0), 0))
 const zoneLabel = (id: number | null) => zones.value.find((z) => z.id === id)?.label ?? (id ? `#${id}` : '')
@@ -245,6 +246,7 @@ function reset(): void {
       <div class="opts">
         <div class="field">
           <span>{{ t('cameras.modules') }}</span>
+          <label class="check"><input v-model="modules" type="checkbox" value="yellow_line" />{{ t('module.yellow_line') }}</label>
           <label class="check"><input v-model="modules" type="checkbox" value="parking" />{{ t('module.parking') }}</label>
         </div>
         <label class="field speed">
@@ -294,6 +296,7 @@ function reset(): void {
         <video ref="video" :src="api.annotatedUrl(jobId)" controls playsinline @timeupdate="onTime" @seeked="onTime" />
         <p class="summary num">
           {{ t('testing.result', { n: events.length }) }} ·
+          <template v-if="modules.includes('yellow_line')">{{ t('testing.result_viol', { n: violations }) }} · </template>
           <template v-if="modules.includes('parking')">{{ t('testing.result_pk', { n: closed.length, kzt: formatKzt(revenue) }) }}</template>
         </p>
         <div class="actions">

@@ -7,7 +7,6 @@ import { LANGS } from './i18n'
 import { useSession } from './stores/session'
 import { useLive } from './stores/live'
 import { formatDate, formatTime } from './lib/format'
-import { useAsync } from './lib/useAsync'
 import BrandMark from './components/BrandMark.vue'
 import Icon from './components/Icon.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -17,6 +16,8 @@ interface NavItem {
   label: string
   icon: string
   matches?: string[]
+  /** Items waiting for a decision (e.g. the yellow-line review queue); hidden when 0. */
+  count?: number
 }
 
 const s = useSession()
@@ -38,8 +39,7 @@ try {
 }
 
 const bare = computed(() => !!route.meta.bare)
-const platform = useAsync(() => api.systemHealth(), false)
-const demoLabel = computed(() => api.mocked ? t('shell.mock') : platform.data.value?.engine === 'fake' ? t('shell.simulated') : '')
+const demoLabel = computed(() => api.mocked ? t('shell.mock') : '')
 const connected = computed(() => live.socketStatus === 'open')
 const connectionLabel = computed(() => t(connected.value ? 'dashboard.connected' : 'shell.reconnecting'))
 const initials = computed(() => Array.from(s.user?.username.trim() ?? '').slice(0, 2).join('').toLocaleUpperCase())
@@ -51,7 +51,9 @@ const nav = computed<{ title: string; items: NavItem[] }[]>(() => [
   ] },
   { title: 'nav.monitoring', items: [
     { to: '/parking', label: 'nav.smart_parking', icon: 'parking', matches: ['/parking/sessions', '/parking/tariff'] },
+    { to: '/yellow-line', label: 'nav.violations', icon: 'yellow', count: live.pendingTotal || live.pending.length },
     { to: '/alerts', label: 'nav.alerts', icon: 'alerts' },
+    { to: '/telegram', label: 'nav.telegram', icon: 'signal' },
   ] },
   { title: 'nav.insights', items: [
     { to: '/history', label: 'nav.history', icon: 'history' },
@@ -135,7 +137,6 @@ watch(collapsed, (value) => {
 watch(() => s.loggedIn, (value) => {
   if (value) {
     void live.start()
-    if (!api.mocked) void platform.run()
   } else {
     live.stop()
   }
@@ -182,6 +183,7 @@ watch(() => route.fullPath, () => {
           >
             <Icon :name="item.icon" :size="19" />
             <span class="nav-label">{{ t(item.label) }}</span>
+            <span v-if="item.count" class="nav-count num">{{ item.count > 99 ? '99+' : item.count }}</span>
           </RouterLink>
         </div>
       </nav>
@@ -214,7 +216,7 @@ watch(() => route.fullPath, () => {
         <b>{{ t(currentItem.label) }}</b>
       </div>
       <span class="spacer" />
-      <span v-if="demoLabel" class="chip warn mockchip" :title="t(api.mocked ? 'shell.mock_hint' : 'shell.simulated_hint')">{{ demoLabel }}</span>
+      <span v-if="demoLabel" class="chip warn mockchip" :title="t('shell.mock_hint')">{{ demoLabel }}</span>
       <span class="clock mono" :title="t('shell.tz')"><Icon name="calendar" :size="17" />{{ formatDate(clock) }} <span>{{ formatTime(clock) }}</span></span>
       <button class="btn btn-quiet btn-icon" type="button" :aria-label="t('shell.theme')" :title="t('shell.theme')" @click="s.theme = s.theme === 'dark' ? 'light' : 'dark'">
         <Icon :name="s.theme === 'dark' ? 'sun' : 'moon'" :size="19" />
@@ -317,6 +319,19 @@ watch(() => route.fullPath, () => {
   border-radius: 50%;
   background: var(--brand-mint);
 }
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--warning-color);
+  color: var(--brand);
+  font-size: var(--fs-2xs);
+  font-weight: var(--weight-bold);
+  line-height: 18px;
+  text-align: center;
+}
+.nav-item:has(.nav-count).is-active::after { display: none; }
 .sidebar :focus-visible { outline-color: var(--brand-mint); }
 .sidebar-foot { padding: 10px 12px 14px; border-top: 1px solid var(--sidebar-line); }
 .side-language {
@@ -416,7 +431,7 @@ watch(() => route.fullPath, () => {
   .is-collapsed .sidebar-top { padding-inline: 18px; }
   .is-collapsed .brand-copy, .is-collapsed .nav-title, .is-collapsed .nav-label,
   .is-collapsed .connection-copy, .is-collapsed .language-arrow,
-  .is-collapsed .nav-item.is-active::after { display: none; }
+  .is-collapsed .nav-item.is-active::after, .is-collapsed .nav-count { display: none; }
   .is-collapsed .nav-item, .is-collapsed .side-language, .is-collapsed .connection { justify-content: center; }
   .is-collapsed .side-language select { color: transparent; padding: 0; }
   .is-collapsed .nav-group + .nav-group { padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--sidebar-line); }

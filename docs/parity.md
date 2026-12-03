@@ -13,13 +13,13 @@ The right column shows where we cover each one, or marks it as a deliberate cut.
 | 4 | Camera CRUD (RTSP / snapshot / video file / YouTube) | RTSP, RTSP over TCP, MJPEG, snapshot, USB, file + ONVIF discovery + brand presets (YouTube is cut) | [ ] |
 | 5 | Test the camera connection before saving | `POST /api/cameras/test`, which returns a snapshot or an error | [ ] |
 | 6 | Camera groups | groups by street or lot, used to filter the video wall | [ ] |
-| 7 | Live MJPEG stream per camera with overlays | `/api/cameras/{id}/stream`, with zones, boxes and amounts drawn on | [ ] |
+| 7 | Live MJPEG stream per camera with overlays | `/api/cameras/{id}/stream`, with zones, boxes, plates and timers drawn on | [ ] |
 | 8 | Snapshot per camera | `/api/cameras/{id}/snapshot` | [ ] |
-| 9 | Space polygon editor on a snapshot | geometry editor: spaces, gate lines, undo/redo, copy to another camera | [ ] |
+| 9 | Space polygon editor on a snapshot | geometry editor: yellow zones (1.4 / 1.10 / 1.17), spaces, gate lines, undo/redo, copy to another camera | [ ] |
 | 10 | Live occupancy dashboard | video wall + module ledgers | [ ] |
-| 11 | Occupancy with hysteresis (no flicker) | space hysteresis | [ ] |
-| 12 | History: timeline scrubbing, scan at a given time, per-space events with crops | photo timeline: entry and exit photos with car crops; scrubbing by time | [ ] |
-| 13 | Hourly occupancy metrics / stats | stats: occupancy per hour, revenue per day | [ ] |
+| 11 | Occupancy with hysteresis (no flicker) | space hysteresis + yellow-zone stationarity hysteresis | [ ] |
+| 12 | History: timeline scrubbing, scan at a given time, per-space events with crops | photo timeline: entry, exit and violation photos with car and plate crops; scrubbing by time | [ ] |
+| 13 | Hourly occupancy metrics / stats | stats: occupancy per hour, revenue per day, violations per zone | [ ] |
 | 14 | Alerts: rules + channels (webhook, MQTT, email), test fire, retry, history | rules + channels (Telegram, webhook, MQTT), test, retry, history (email is cut) | [ ] |
 | 15 | Settings key/value store | settings: tariff, MRP value, grace periods, retention, language default | [ ] |
 | 16 | Storage retention / prune | snapshot retention in days, plus a prune button | [ ] |
@@ -34,6 +34,7 @@ The right column shows where we cover each one, or marks it as a deliberate cut.
 - [ ] ALPR for KZ plates + `NA` fallback + manual correction
 - [ ] Vehicle description (class · body type · colour) in kk/ru/en
 - [ ] Plate database import (CSV/XLSX), with categories
+- [ ] Yellow Line module: 1.4 / 1.10 / 1.17 rules, congestion pause, fine reference, review queue, PDF evidence
 - [ ] Parking module: sessions, 15-minute grace, tariff engine, receipts, revenue
 - [ ] Cross-camera plate linking
 - [ ] Fair multi-camera scheduler + shared inference pool

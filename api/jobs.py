@@ -25,7 +25,7 @@ from .db import make_engine
 from .engine_adapter import JobRun
 from .locale import t as tr
 from .models import JobRow
-from .overlay_labels import grace_of, parking_extra
+from .overlay_labels import grace_of, parking_extra, yellow_extra
 
 log = logging.getLogger("jobs")
 
@@ -70,7 +70,7 @@ class JobServices:
         self._adapter = adapter
         self.module = module
         # module clocks run `speedup` times faster than the video; physical tolerances (jitter,
-        # re-identification windows) must be stretched by the same factor, tariff time limits must not
+        # re-identification windows) must be stretched by the same factor, legal limits must not
         self.clock_scale = st.speedup
 
     def emit(self, event: Event) -> None:
@@ -246,12 +246,15 @@ class JobManager:
         def overlay_extra(upd: TrackUpdate) -> dict:
             cid = upd.frame.camera_id
             extra: dict = {}
-            m = mods.get("parking")
-            if m is not None:
+            for name, fn in (("parking", parking_extra), ("yellow_line", yellow_extra)):
+                m = mods.get(name)
+                if m is None:
+                    continue
                 try:
-                    extra.update(parking_extra(m.live_state(cid), cid, grace_of(m)))
+                    state = m.live_state(cid)
                 except Exception:  # noqa: BLE001
-                    pass
+                    continue
+                extra.update(fn(state, cid, grace_of(m)) if name == "parking" else fn(state, cid))
             return extra
 
         result = self.adapter.run_test(JobRun(video_path=videos[0], out_dir=out, zones=zones, speedup=speedup,
@@ -259,7 +262,7 @@ class JobManager:
                                               overlay_extra=overlay_extra,
                                               should_stop=lambda: job_id in self._cancel))
         # The clip has ended: every car is gone. Advance the scaled clock past the parking release window
-        # so sessions close with their amount.
+        # and the yellow-line re-id window so sessions close with their amount and violations end.
         end_clock = st.clock
         last = st.last_update
         for dt in (1.0, 15.0, 35.0, 65.0):

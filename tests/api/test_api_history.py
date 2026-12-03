@@ -9,9 +9,9 @@ from tests.api.helpers import ROAD_ZONE, add_camera, wait_for
 def seed(api, base: float):
     rows = [
         SnapshotRow(camera_id=1, ts=base + 10, reason="zone_enter", plate="123ABC02", colour="white", body="sedan",
-                    zone_id=5, module="core"),
-        SnapshotRow(camera_id=1, ts=base + 70, reason="gate_in", plate="123ABC02", colour="white", body="sedan",
-                    zone_id=5, module="core"),
+                    zone_id=5, module="yellow_line"),
+        SnapshotRow(camera_id=1, ts=base + 70, reason="violation", plate="123ABC02", colour="white", body="sedan",
+                    zone_id=5, module="yellow_line"),
         SnapshotRow(camera_id=2, ts=base + 130, reason="space_occupied", plate="777KZ15", colour="black", body="suv",
                     zone_id=9, module="parking"),
         SnapshotRow(camera_id=2, ts=base - 40 * 86400, reason="space_freed", plate="NA", colour="grey",
@@ -28,12 +28,12 @@ def test_history_filters(api):
     seed(api, base)
     h = lambda **q: api.get("/api/history", params=q).json()  # noqa: E731
     all_ = h()
-    assert all_["total"] == 4 and [i["reason"] for i in all_["items"]][:3] == ["space_occupied", "gate_in", "zone_enter"]
+    assert all_["total"] == 4 and [i["reason"] for i in all_["items"]][:3] == ["space_occupied", "violation", "zone_enter"]
     item = all_["items"][0]
     assert item["frame_url"] == f"/api/snapshots/{item['id']}/frame.jpg"
     assert h(camera_id=1)["total"] == 2
     assert h(colour="black")["total"] == 1
-    assert h(body="sedan", reason="gate_in")["total"] == 1
+    assert h(body="sedan", reason="violation")["total"] == 1
     assert h(zone_id=9)["total"] == 1
     assert h(module="parking")["total"] == 2
     assert h(**{"from": base, "to": base + 100})["total"] == 2
@@ -63,7 +63,7 @@ def test_module_snapshots_land_in_history_and_need_token(api, stub):
     api.put(f"/api/cameras/{cam['id']}/zones", json=[ROAD_ZONE])
     first = wait_for(lambda: api.get("/api/history", params={"camera_id": cam["id"]}).json()["items"])
     snap = first[-1]
-    assert snap["reason"] == "zone_enter" and snap["module"] == "parking" and snap["zone_id"] > 0
+    assert snap["reason"] == "zone_enter" and snap["module"] == "yellow_line" and snap["zone_id"] > 0
     anon = api.as_(None)
     assert anon.get(snap["frame_url"]).status_code == 401
     for kind in ("frame", "car"):

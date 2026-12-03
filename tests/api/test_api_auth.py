@@ -44,10 +44,10 @@ def test_roles(api):
     assert op.post("/api/api-keys", json={"name": "x", "scope": "read"}).status_code == 403
     assert op.put("/api/settings", json={"mrp_kzt": 1}).status_code == 403
     # module routers: viewers read, operators write
-    assert viewer.get("/api/parking/ping").status_code == 200
-    assert viewer.post("/api/parking/poke").status_code == 403
-    assert op.post("/api/parking/poke").status_code == 200
-    assert api.as_(None).get("/api/parking/ping").status_code == 401
+    assert viewer.get("/api/yellow_line/ping").status_code == 200
+    assert viewer.post("/api/yellow_line/poke").status_code == 403
+    assert op.post("/api/yellow_line/poke").status_code == 200
+    assert api.as_(None).get("/api/yellow_line/ping").status_code == 401
 
 
 def test_users_crud(api):

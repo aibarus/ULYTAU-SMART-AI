@@ -1,4 +1,4 @@
-"""Generate a synthetic 'traffic' clip: grey road, kerb line, boxes that drive by and one that parks.
+"""Generate a synthetic 'traffic' clip: grey road, yellow kerb line, boxes that drive by and one that parks.
 
     python tools/make_synthetic_clip.py out.mp4 [--seconds 40] [--fps 15]
 

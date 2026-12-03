@@ -28,12 +28,12 @@ def put_settings(body: dict, ctx: AppContext = Depends(get_ctx)):
         raise HTTPException(422, "language_default must be kk, ru or en")
     if "modules_enabled" in patch:
         mods = patch["modules_enabled"]
-        if not isinstance(mods, list) or any(m not in ("parking",) for m in mods):
-            raise HTTPException(422, "modules_enabled must list parking")
+        if not isinstance(mods, list) or any(m not in ("yellow_line", "parking") for m in mods):
+            raise HTTPException(422, "modules_enabled must list yellow_line and/or parking")
     for k in ("mrp_kzt", "retention_days"):
         if k in patch and (not isinstance(patch[k], (int, float)) or patch[k] < 0):
             raise HTTPException(422, f"{k} must be a non-negative number")
-    for k in ("engine",):
+    for k in ("yl", "engine"):
         if k in patch and not isinstance(patch[k], dict):
             raise HTTPException(422, f"{k} must be an object")
     return ctx.settings.update(patch)
@@ -53,7 +53,7 @@ def health(ctx: AppContext = Depends(get_ctx)):
     return {"cpu_pct": psutil.cpu_percent(None), "process_cpu_pct": _proc.cpu_percent(None),
             "mem_mb": round(_proc.memory_info().rss / 1e6, 1), "workers": workers, "cameras": cams,
             "uptime_s": round(time.time() - ctx.started_ts), "engine": ctx.adapter.kind,
-            "modules": sorted(rt.modules), "ws_clients": ctx.hub.client_count}
+            "engine_error": ctx.adapter.error, "modules": sorted(rt.modules), "ws_clients": ctx.hub.client_count}
 
 
 @router.get("/system/logs", dependencies=[Depends(admin)])

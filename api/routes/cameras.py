@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
 import re
+import threading
 import time
 import uuid
+import weakref
 from pathlib import Path
 
 import cv2
@@ -15,6 +18,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from engine.camera_manager import MAX_VIEW_WIDTH, fit_width, jpeg_bytes
+from engine.drawing import scale_geometry
 from engine.types import Zone
 
 from .. import dto
@@ -27,8 +32,8 @@ from ..models import Camera, ZoneRow
 router = APIRouter(prefix="/api", tags=["cameras"])
 
 SOURCE_TYPES = ("rtsp", "mjpeg", "snapshot", "usb", "file")
-MODULES = ("parking",)
-ZONE_KINDS = dto.ZONE_KINDS
+MODULES = ("yellow_line", "parking")
+ZONE_KINDS = ("yellow_1_4", "yellow_1_10", "yellow_1_17", "space", "gate", "boundary")
 
 
 class CameraIn(BaseModel):
@@ -227,6 +232,7 @@ def delete_camera(cid: int, ctx: AppContext = Depends(get_ctx)):
         s.delete(cam)
         s.commit()
     ctx.runtime.camera_removed(cid)
+    _live.forget(cid)
     return Response(status_code=204)
 
 
@@ -253,11 +259,14 @@ def _jpeg(img: np.ndarray, quality: int = 80) -> bytes:
     return buf.tobytes()
 
 
-def _overlayed(ctx: AppContext, cid: int, img: np.ndarray) -> np.ndarray:
+def _overlayed(ctx: AppContext, cid: int, img: np.ndarray, scale: float = 1.0) -> np.ndarray:
+    """`img` with zones and tracks drawn on it. `scale` = img width / full-resolution width: on a resized live
+    image the geometry is scaled down and drawn at display resolution, so lines and text stay crisp."""
     rt = ctx.runtime
     live = rt.live.get(cid)
     tracks = live["tracks"] if live and time.time() - live["ts"] < 3 else []
-    return ctx.adapter.draw_overlay(img, rt.zones_for(cid), tracks, time.time(), rt.overlay_extra(cid))
+    zones, tracks = scale_geometry(rt.zones_for(cid), tracks, scale)
+    return ctx.adapter.draw_overlay(img, zones, tracks, time.time(), rt.overlay_extra(cid))
 
 
 @router.get("/cameras/{cid}/snapshot", dependencies=[Depends(viewer)])
@@ -282,33 +291,119 @@ def snapshot(cid: int, overlay: int = 0, ctx: AppContext = Depends(get_ctx)):
     return Response(body, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
-def _stream_part(ctx: AppContext, cid: int, img: np.ndarray, overlay: int, max_width: int) -> bytes | None:
-    """One MJPEG part. Encodes are cached per source frame and size, so every viewer of a camera shares them."""
-    if overlay:
-        # zones and tracks are in full-resolution coordinates: draw first, then downscale (once per frame)
-        return ctx.adapter.encode_jpeg(cid, img, 75, max_width, tag=1, render=lambda im: _overlayed(ctx, cid, im))
-    return ctx.adapter.latest_jpeg(cid, 75, max_width) or ctx.adapter.encode_jpeg(cid, img, 75, max_width)
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
 
 
-_WIDTH_STEPS = (320, 480, 640, 960, 1280, 1920, 2560, 3840)
+# Live view JPEG quality: 85 keeps edges and plates clean at about 1.3x the bytes of 75 for the same encode CPU.
+# Override per request (?quality=), with the `video.live_jpeg_quality` setting, or CCTV_LIVE_JPEG_QUALITY.
+LIVE_QUALITY = _env_int("CCTV_LIVE_JPEG_QUALITY", 85)
+_WIDTH_STEPS = (320, 480, 640, 960, 1280, 1920)
 
 
 def _snap_width(max_width: int) -> int:
-    """Round a requested width up to a few fixed steps (0 = full size), so viewers share encodes
-    and a client cannot fill the JPEG cache with hundreds of sizes."""
+    """Round a requested width up to a few fixed steps, capped at 1920 (0 = full size, itself capped at 1920
+    when encoding), so viewers share encodes and a client cannot fill the JPEG cache with hundreds of sizes."""
     if max_width <= 0:
         return 0
-    return next((w for w in _WIDTH_STEPS if w >= max_width), 0)
+    return next((w for w in _WIDTH_STEPS if w >= max_width), MAX_VIEW_WIDTH)
+
+
+def _view_width(img_w: int, snapped: int) -> int:
+    """The width actually encoded for a source `img_w` wide: 0 (native) whenever the request would not shrink the
+    frame, so every viewer of a small camera shares one encode."""
+    target = min(snapped or MAX_VIEW_WIDTH, MAX_VIEW_WIDTH)
+    return 0 if img_w <= target else target
+
+
+def _live_quality(ctx: AppContext, quality: int) -> int:
+    q = int(quality or 0)
+    if q <= 0:
+        try:
+            q = int(ctx.settings.get("video.live_jpeg_quality", None) or LIVE_QUALITY)
+        except Exception:  # noqa: BLE001 - no settings store (tests) or a junk value
+            q = LIVE_QUALITY
+    return int(round(max(40, min(95, q)) / 5) * 5)   # a few steps only: viewers share encodes
+
+
+class _LiveJpegs:
+    """JPEGs of each camera's latest frames by (overlay, quality, width): N viewers of a frame cost one encode
+    (a viewer arriving while it runs waits for it instead of encoding again). Keyed by the frame object, held
+    weakly, and only the last two frames per camera are kept, so the cache never pins old full-size frames."""
+
+    MAX_VARIANTS = 16
+    FRAMES = 2
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cams: dict[int, list[tuple[weakref.ref, dict, dict]]] = {}
+
+    def get(self, cid: int, img: np.ndarray, key: tuple, make) -> bytes | None:
+        with self._lock:
+            slots = self._cams.setdefault(cid, [])
+            ent = next((e for e in slots if e[0]() is img), None)
+            if ent is None:
+                ent = (weakref.ref(img), {}, {})
+                slots.insert(0, ent)
+                del slots[self.FRAMES:]
+            data = ent[1].get(key)
+            if data is not None:
+                return data
+            busy = ent[2].setdefault(key, threading.Lock())
+        with busy:
+            with self._lock:
+                data = ent[1].get(key)
+            if data is not None:
+                return data
+            data = make()
+            if data is not None:
+                with self._lock:
+                    if len(ent[1]) < self.MAX_VARIANTS:
+                        ent[1][key] = data
+        return data
+
+    def forget(self, cid: int) -> None:
+        with self._lock:
+            self._cams.pop(cid, None)
+
+    def size(self) -> int:
+        with self._lock:
+            return sum(len(e[1]) for slots in self._cams.values() for e in slots)
+
+
+_live = _LiveJpegs()
+
+
+def _stream_part(ctx: AppContext, cid: int, img: np.ndarray, overlay: int, max_width: int,
+                 quality: int = LIVE_QUALITY) -> bytes | None:
+    """One MJPEG part: `img` resized to the viewer's (snapped) width, the overlay drawn at that display size,
+    encoded once per frame and variant and shared by every viewer of the camera."""
+    width = _view_width(img.shape[1], max_width)
+    q = int(quality)
+
+    def make() -> bytes | None:
+        out = fit_width(img, width)
+        if overlay:
+            out = _overlayed(ctx, cid, out, out.shape[1] / img.shape[1])
+        return jpeg_bytes(out, q)
+
+    return _live.get(cid, img, (1 if overlay else 0, q, width), make)
 
 
 @router.get("/cameras/{cid}/stream", dependencies=[Depends(viewer)])
-async def stream(cid: int, request: Request, overlay: int = 1, fps: float = 8.0, max_width: int = 0,
-                 ctx: AppContext = Depends(get_ctx)):
-    """MJPEG. `fps` caps the rate (0.5..15); `max_width` (px, 0 = full) downscales for small wall tiles."""
+async def stream(cid: int, request: Request, overlay: int = 1, fps: float = 10.0, max_width: int = 0,
+                 quality: int = 0, ctx: AppContext = Depends(get_ctx)):
+    """MJPEG. `fps` caps the rate (0.5..15); `max_width` (px, 0 = full, at most 1920) sizes the picture for the
+    viewer's tile; `quality` (40..95, 0 = the live default, 85). Nothing is encoded while nobody watches, a frame
+    is never sent twice, and viewers of the same camera and size share each encode."""
     if cid not in ctx.runtime.cameras:
         raise HTTPException(404, "camera not found")
     period = 1.0 / max(0.5, min(fps, 15.0))
     mw = _snap_width(max_width)
+    q = _live_quality(ctx, quality)
     boundary = "frame"
 
     def part(data: bytes) -> bytes:
@@ -317,6 +412,7 @@ async def stream(cid: int, request: Request, overlay: int = 1, fps: float = 8.0,
     async def gen():
         last = None  # the source frame object itself: identity tells a new frame from a repeat
         sent_placeholder = False
+        due = 0.0    # earliest time of the next part: the rate holds whatever the encode took
         while True:
             if await request.is_disconnected():
                 return
@@ -326,19 +422,24 @@ async def stream(cid: int, request: Request, overlay: int = 1, fps: float = 8.0,
                 if not sent_placeholder:
                     sent_placeholder = True
                     ph = np.full((270, 480, 3), 40, np.uint8)
-                    cv2.putText(ph, "no signal", (170, 140), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (200, 200, 200), 2)
+                    cv2.putText(ph, "no signal", (170, 140), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (200, 200, 200), 2,
+                                cv2.LINE_AA)
                     yield part(await run_in_threadpool(_jpeg, ph, 70))
                 await asyncio.sleep(0.5)
                 continue
             sent_placeholder = False
-            if img is last:
+            now = time.monotonic()
+            if img is last:               # no new frame yet
                 await asyncio.sleep(period / 2)
                 continue
+            if now < due:                 # a new frame, but too soon: take whatever is newest when due
+                await asyncio.sleep(due - now)
+                continue
             last = img
-            data = await run_in_threadpool(_stream_part, ctx, cid, img, overlay, mw)
+            due = now + period
+            data = await run_in_threadpool(_stream_part, ctx, cid, img, overlay, mw, q)
             if data:
                 yield part(data)
-            await asyncio.sleep(period)
 
     return StreamingResponse(gen(), media_type=f"multipart/x-mixed-replace; boundary={boundary}",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -347,8 +448,7 @@ async def stream(cid: int, request: Request, overlay: int = 1, fps: float = 8.0,
 # ------------------------------------------------------------------ zones
 
 def _zones(s: Session, cid: int) -> list[ZoneRow]:
-    rows = s.exec(select(ZoneRow).where(ZoneRow.camera_id == cid).order_by(ZoneRow.position, ZoneRow.id)).all()
-    return [r for r in rows if r.kind in ZONE_KINDS]    # rows of removed kinds (old DBs) are ignored
+    return s.exec(select(ZoneRow).where(ZoneRow.camera_id == cid).order_by(ZoneRow.position, ZoneRow.id)).all()
 
 
 def _check_zone(z: ZoneIn) -> None:

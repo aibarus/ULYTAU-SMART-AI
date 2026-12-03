@@ -1,7 +1,7 @@
 from tests.api.helpers import add_camera
 
 
-def Z(kind="space", label="A", poly=None, id=0, **params):
+def Z(kind="yellow_1_4", label="A", poly=None, id=0, **params):
     return {"id": id, "camera_id": 0, "kind": kind, "label": label,
             "polygon": poly or [[10, 10], [100, 10], [100, 80], [10, 80]], "params": params}
 
@@ -20,7 +20,7 @@ def test_zones_new_ids_and_replace(api):
     assert zones[1]["params"] == {"tag": "ev"}
     # keep A (same id, edited), drop P1 and G, add a new one
     a = dict(zones[0], label="A2", polygon=[[0, 0], [5, 0], [5, 5]])
-    r = api.put(f"/api/cameras/{cid}/zones", json=[a, Z("boundary", "B")])
+    r = api.put(f"/api/cameras/{cid}/zones", json=[a, Z("yellow_1_10", "B")])
     out = r.json()
     assert out[0]["id"] == ids[0] and out[0]["label"] == "A2" and out[0]["polygon"] == [[0, 0], [5, 0], [5, 5]]
     assert out[1]["id"] not in ids

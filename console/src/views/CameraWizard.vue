@@ -335,6 +335,7 @@ const urlPlaceholder: Record<SourceType, string> = {
         </div>
         <div class="field mods">
           <span>{{ t('cameras.modules') }}</span>
+          <label class="check"><input v-model="form.modules" type="checkbox" value="yellow_line" />{{ t('module.yellow_line') }}</label>
           <label class="check"><input v-model="form.modules" type="checkbox" value="parking" />{{ t('module.parking') }}</label>
         </div>
         <div class="grid-form">

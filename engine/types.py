@@ -90,7 +90,7 @@ class Track:
         return ((x1 + x2) / 2, y2)
 
 
-ZoneKind = Literal["space", "gate", "boundary"]
+ZoneKind = Literal["yellow_1_4", "yellow_1_10", "yellow_1_17", "space", "gate", "boundary"]
 
 
 @dataclass(slots=True)
@@ -101,7 +101,7 @@ class Zone:
     label: str
     polygon: Polygon             # for a gate this has exactly 2 points (a line)
     params: dict = field(default_factory=dict)
-    # spaces: {"tag": "regular|disabled|reserved|ev"};
+    # yellow zones: {"grace_s": int}; spaces: {"tag": "regular|disabled|reserved|ev"};
     # gate: {"direction": "in|out|both", "in_side": "left|right"}
 
 
@@ -114,7 +114,7 @@ class TrackUpdate:
 
 
 EventType = Literal[
-    "zone_enter", "zone_exit", "stationary",
+    "zone_enter", "zone_exit", "stationary", "violation_candidate",
     "space_occupied", "space_freed", "gate_cross", "session_open", "session_close",
     "camera_online", "camera_offline",
 ]
@@ -125,7 +125,7 @@ class Event:
     type: EventType
     camera_id: int
     ts: float
-    module: Literal["core", "parking"]
+    module: Literal["core", "yellow_line", "parking"]
     zone_id: int | None = None
     track_id: int | None = None
     plate: str = NA_PLATE

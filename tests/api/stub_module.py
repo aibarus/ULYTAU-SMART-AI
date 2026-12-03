@@ -9,15 +9,15 @@ from engine.types import Event, TrackUpdate
 
 
 class StubModule:
-    zone_kinds = ("space",)
+    zone_kinds = ("yellow_1_4", "yellow_1_10", "yellow_1_17")
 
-    def __init__(self, name: str = "parking"):
+    def __init__(self, name: str = "yellow_line"):
         self.name = name
         self.svc = None
         self.inside: set[tuple[int, int, int]] = set()
         self.ticks = 0
         self.updates = 0
-        self.sessions: dict[int, list[dict]] = {}
+        self.timers: dict[int, list[dict]] = {}
 
     def start(self, services) -> None:
         self.svc = services
@@ -41,9 +41,9 @@ class StubModule:
                                         zone_id=z.id, track_id=t.track_id,
                                         attrs=t.attrs,
                                         snapshot_ids=[sid]))
-                items.append({"zone_id": z.id, "track_id": t.track_id, "camera_id": cid,
-                              "duration_s": 3, "state": "grace"})
-        self.sessions[cid] = items
+                items.append({"zone_id": z.id, "track_id": t.track_id,
+                              "elapsed_s": 3, "limit_s": 60, "state": "counting"})
+        self.timers[cid] = items
 
     def on_tick(self, now: float) -> None:
         self.ticks += 1
@@ -63,5 +63,5 @@ class StubModule:
 
     def live_state(self, camera_id: int | None) -> dict:
         if camera_id is None:
-            return {"sessions": [it for items in self.sessions.values() for it in items]}
-        return {"sessions": self.sessions.get(camera_id, [])}
+            return {"timers": [dict(it, camera_id=c) for c, items in self.timers.items() for it in items]}
+        return {"timers": self.timers.get(camera_id, [])}

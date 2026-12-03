@@ -103,6 +103,7 @@ function paintStreet(g: CanvasRenderingContext2D, cameraId: number, zones: Zone[
     line(g, z.polygon[0], z.polygon[3])
     line(g, z.polygon[1], z.polygon[2])
   }
+  for (const z of zones) paintMarking(g, z)
 }
 
 function paintLot(g: CanvasRenderingContext2D, cameraId: number, zones: Zone[]): void {
@@ -127,8 +128,44 @@ function paintLot(g: CanvasRenderingContext2D, cameraId: number, zones: Zone[]):
     line(g, p[1], p[2])
     line(g, p[0], p[1])
   }
+  for (const z of zones) paintMarking(g, z)
 }
 
+/** Paints the real yellow marking pattern along the kerb edge of a yellow zone. */
+function paintMarking(g: CanvasRenderingContext2D, z: Zone): void {
+  if (!z.kind.startsWith('yellow')) return
+  const p = z.polygon
+  if (p.length < 4) return
+  const a = p[3]
+  const b = p[2]
+  g.strokeStyle = MARKING
+  g.lineWidth = 7
+  g.lineCap = 'butt'
+  if (z.kind === 'yellow_1_4') {
+    line(g, a, b)
+  } else if (z.kind === 'yellow_1_10') {
+    g.setLineDash([34, 26])
+    line(g, a, b)
+    g.setLineDash([])
+  } else {
+    // 1.17: zigzag between the kerb and a parallel line about a third of the way into the zone.
+    const top = [lerp(p[0], a, 0.35), lerp(p[1], b, 0.35)] as [Pt, Pt]
+    line(g, a, b)
+    g.beginPath()
+    const steps = 12
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps
+      const q = s % 2 === 0 ? lerp(a, b, t) : lerp(top[0], top[1], t)
+      if (s === 0) g.moveTo(q[0], q[1])
+      else g.lineTo(q[0], q[1])
+    }
+    g.stroke()
+  }
+}
+
+function lerp(a: Pt, b: Pt, t: number): Pt {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
 
 function poly(g: CanvasRenderingContext2D, pts: Pt[]): void {
   g.beginPath()

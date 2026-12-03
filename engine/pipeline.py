@@ -9,12 +9,14 @@ import logging
 import time
 from dataclasses import dataclass
 
+import cv2
+
 from engine.attributes import AttributeManager
 from engine.detector import Detector, merge_duplicates, plausible
 from engine.geometry import bbox_union, in_boundary
 from engine.scene import SceneGuard
 from engine.tracker import CameraTracker, MotionParams
-from engine.types import Frame, TrackUpdate, Zone
+from engine.types import Detection, Frame, TrackUpdate, Zone
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +24,11 @@ log = logging.getLogger(__name__)
 @dataclass
 class PipelineOptions:
     infer_size: int = 640
+    # high-res cameras: when the detection window's long side is at least `hires_min_side` px and the
+    # camera uses the default 640, detect at `hires_size` on a contrast-boosted copy (CLAHE on lightness).
+    # At 640 a 1080p frame loses dark cars against dark backgrounds (a black SUV merges with a doorway).
+    hires_size: int = 832
+    hires_min_side: int = 1400
     roi: bool = True                 # crop detection to the union of zone boxes
     roi_pad_frac: float = 0.12       # padding around the zone union, as a fraction of frame size
     roi_max_frac: float = 0.75       # if the ROI covers more of the frame than this, use the full frame
@@ -29,7 +36,7 @@ class PipelineOptions:
     boundary_tol_frac: float = 0.025  # anchor may sit this far (fraction of the long side) outside the edge
     boundary_pad_frac: float = 0.05  # ROI padding around the boundary (box tops stick out above the anchor)
     plates: bool = False              # local models only; disable for throughput benchmarks
-    plate_every_k: int = 3
+    plate_every_k: int = 3            # one car's plate is read every k processed frames
     scene_guard: bool = True         # freeze tracking while the camera view has moved (PTZ turned)
     boundary_keep_frac: float = 3.0  # an already tracked car may sit this many times the tolerance outside
     attributes: bool = True
@@ -85,6 +92,19 @@ def roi_for(zones: list[Zone], frame_wh: tuple[int, int], pad_frac: float = 0.12
     return (int(x1), int(y1), int(x2), int(y2))
 
 
+_CLAHE = None
+
+
+def boost_contrast(img):
+    """CLAHE on LAB lightness: dark cars on dark ground get edges back. Detection input only."""
+    global _CLAHE
+    if _CLAHE is None:
+        _CLAHE = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    lab[..., 0] = _CLAHE.apply(lab[..., 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+
+
 def _iou(a, b) -> float:
     ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
     iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
@@ -107,8 +127,7 @@ class CameraPipeline:
         self._frozen: TrackUpdate | None = None
         self.attrs = AttributeManager(sync=self.opts.clip_sync) if self.opts.attributes else None
         self.plate_reader = plate_reader
-        self._plate_frame = 0
-        self._plate_cursor = 0
+        self.plates = None                 # PlateSampler, created on the first frame with plates on
         self.last_roi = None
         self.timings: dict[str, float] = {}
 
@@ -133,11 +152,20 @@ class CameraPipeline:
         roi = roi_for(zones, (W, H), self.opts.roi_pad_frac, self.opts.roi_max_frac,
                       self.opts.boundary_pad_frac if self.opts.boundary else self.opts.roi_pad_frac) if self.opts.roi else None
         self.last_roi = roi
-        if roi is not None:
-            x1, y1, x2, y2 = roi
-            dets = self.detector.detect(img[y1:y2, x1:x2], size=self.opts.infer_size, offset=(x1, y1), clip=(W, H))
+        region = img if roi is None else img[roi[1]:roi[3], roi[0]:roi[2]]
+        size = self.opts.infer_size
+        ox, oy = (roi[0], roi[1]) if roi is not None else (0, 0)
+        if size == 640 and self.opts.hires_size > 640 and max(region.shape[:2]) >= self.opts.hires_min_side:
+            # shrink to the detection size first, so the contrast boost works on ~1/5 of the pixels
+            size = self.opts.hires_size
+            k = size / max(region.shape[:2])
+            small = boost_contrast(cv2.resize(region, None, fx=k, fy=k, interpolation=cv2.INTER_AREA))
+            dets = [Detection((ox + b[0] / k, oy + b[1] / k, min(W, ox + b[2] / k), min(H, oy + b[3] / k)), d.cls, d.conf)
+                    for d in self.detector.detect(small, size=size) for b in (d.bbox,)]
+        elif roi is not None:
+            dets = self.detector.detect(region, size=size, offset=(ox, oy), clip=(W, H))
         else:
-            dets = self.detector.detect(img, size=self.opts.infer_size)
+            dets = self.detector.detect(region, size=size)
         dets = [d for d in dets if plausible(d, (W, H))]
         if self.opts.boundary:
             polys = boundary_polys(zones)
@@ -154,28 +182,8 @@ class CameraPipeline:
         t1 = time.perf_counter()
         tracks, ended = self.tracker.update(frame, dets, clock_scale=self.opts.clock_scale)
         t2 = time.perf_counter()
-        for track in tracks:
-            if track.track_id in self.tracker.reacquired:
-                track.plate = None
-        self._plate_frame += 1
-        if self.opts.plates and self._plate_frame % max(1, self.opts.plate_every_k) == 0:
-            from engine.plates import PlateReader
-            reader = self.plate_reader or PlateReader.shared()
-            candidates = [t for t in tracks if t.last_ts == frame.ts and
-                          (t.plate is None or t.plate.conf < 0.92)]
-            # At most one vehicle per sampling interval, rotating so small crops cannot starve others.
-            if candidates:
-                track = candidates[self._plate_cursor % len(candidates)]
-                self._plate_cursor += 1
-                x1, y1, x2, y2 = map(int, track.bbox)
-                crop = img[max(0, y1):min(H, y2), max(0, x1):min(W, x2)]
-                if crop.shape[0] >= 32 and crop.shape[1] >= 64:
-                    try:
-                        read = reader.read(crop)
-                        if read and (track.plate is None or read.conf > track.plate.conf):
-                            track.plate = read
-                    except Exception:
-                        log.exception("Plate read failed on camera %s", self.camera_id)
+        if self.opts.plates:
+            self._plates_step(img, tracks, ended, frame.ts)
         t3 = time.perf_counter()
         if self.attrs is not None:
             self.attrs.process(img, [t for t in tracks if t.last_ts == frame.ts])
@@ -185,5 +193,27 @@ class CameraPipeline:
                         "plates_ms": (t3 - t2) * 1000, "attrs_ms": (t4 - t3) * 1000, "total_ms": (t4 - t0) * 1000}
         return TrackUpdate(frame=frame, tracks=tracks, ended=ended)
 
+    def _plates_step(self, img, tracks: list, ended: list, ts: float) -> None:
+        """One sampled plate read per `plate_every_k` frames, cut from the native-resolution frame."""
+        if self.plates is None:
+            from engine.plates import PlateReader, PlateSampler
+
+            self.plates = PlateSampler(self.plate_reader or PlateReader.shared(), every_k=self.opts.plate_every_k)
+        sampler = self.plates
+        reacq = [t.track_id for t in tracks if t.track_id in self.tracker.reacquired]
+        if reacq:            # found again after a long gap: maybe another car on the same spot
+            sampler.forget(reacq)
+            for t in tracks:
+                if t.track_id in self.tracker.reacquired:
+                    t.plate = None
+        if ended:
+            sampler.forget([t.track_id for t in ended])
+        try:
+            sampler.process(img, tracks, [t for t in tracks if t.last_ts == ts])
+        except Exception:
+            log.exception("Plate read failed on camera %s", self.camera_id)
+
     def reset(self) -> list:
+        if self.plates is not None:
+            self.plates.forget(list(self.plates.voters) + list(self.plates.last_try))
         return self.tracker.reset()

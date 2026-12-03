@@ -91,7 +91,7 @@ Env: `MODELS_DIR`, `DATA_DIR`, `SNAPSHOT_DIR`, `DETECTOR_BACKEND=openvino|onnxru
 - **geometry.py**: point-in-polygon, box/polygon overlap (and polygon coverage), side of line, segment
   crossing with direction (`gate_crossing(prev, cur, gate, in_side) -> "in"|"out"|None`), bbox union,
   homography from 4 points, `realign_polygons`.
-- **draw.py**: renderer: spaces by state, gates with an arrow
+- **draw.py**: renderer: 1.4 solid yellow, 1.10 dashed, 1.17 zigzag, spaces by state, gates with an arrow
   to the "in" side, boxes with a short description. `drawing.py` is the platform-shaped wrapper.
 - **snapshots.py**: `save_snapshot(...)` into `data/snapshots/YYYY/MM/DD/` (Asia/Almaty date) and `save(...)`.
 - **testing/runner.py**: `TestRunner` / `run(...)`: the same pipeline on a video, `ts = t0 + video_t * speedup`,
@@ -100,8 +100,9 @@ Env: `MODELS_DIR`, `DATA_DIR`, `SNAPSHOT_DIR`, `DETECTOR_BACKEND=openvino|onnxru
 
 ## Tools
 
-- `tools/export_models.py` — YOLO11n → ONNX + OpenVINO FP16 (+ `--int8`, needs nncf), fast-alpr models,
+- `tools/export_models.py` — YOLO11n → ONNX + OpenVINO FP16 (+ `--int8`, needs nncf),
   CLIP image encoder → INT8 ONNX in low-memory steps (fits in 3 GB RAM).
+- `tools/fetch_models.py` — downloads the plate detector + OCR models into `$MODELS_DIR/alpr` (idempotent, `--check`).
 - `tools/benchmark.py` — N virtual cameras from a sample clip; fps per camera, CPU, RSS.
 - `tools/e2e_adapter.py` — runs `api.engine_adapter.RealEngine` with a file camera and prints what flows.
 - `tools/get_samples.sh` (+ `transcode.py`, `make_synthetic_clip.py`) — sample clips, see `tools/samples/SOURCES.md`.
@@ -127,12 +128,19 @@ per read) and CLIP (~0.5 s per track, once) come on top. A modern 4-core laptop 
 
 ### Number plate recognition
 
-Live cameras read one vehicle crop every three processed frames using the local fast-alpr
-ONNX models in `$MODELS_DIR/alpr`. Reads below 75% OCR confidence are discarded. Each
-track retains its strongest read, and reacquired tracks are checked again. Set
-`ENABLE_PLATES=0` before starting the backend to prioritize camera throughput.
-Missing models disable plate reading with a log message; camera processing never downloads models.
+Models: the fast-alpr plate detector (`yolo-v9-t-384`, ~7.8 MB) and OCR (`cct-xs-v2-global`, ~3.3 MB) in
+`$MODELS_DIR/alpr`. They are not in git: `python tools/fetch_models.py` downloads them (from the
+libraries' public GitHub releases; `--check` only verifies), and the engine does the same by itself
+in a background thread on first start. Offline, plates simply stay off with a logged warning and
+switch on once the files are there; camera processing never waits for a download
+(`PLATE_MODELS_DOWNLOAD=0` disables the automatic download, `ENABLE_PLATES=0` disables plates).
 
-The dashboard and `/plates` show the last 200 recognized tracks received during the current
-browser session, with camera links, OCR confidence, search and CSV export. This list is
-not a persistent plate archive. Mock mode uses labeled simulated plate reads.
+Every `plate_every_k` (3) processed frames one car is read (`engine/plates.py: PlateSampler`):
+never-tried cars first, then cars without a valid plate, then unconfirmed ones; a car with enough
+agreeing reads is not read again, a failing one is retried less often. The car box is cut from
+the native-resolution frame, the plate found in it is upscaled (INTER_CUBIC) to >= 40 px high and
+read by OCR; both ONNX sessions use one CPU thread. KZ formats (`123ABC02`, `123AB02`, region
+01-20; old `A123BCD`) are recognised, and O/0, I/1, B/8, S/5, Z/2 confusions are fixed
+only where the format needs the other kind of character. Reads below 70% OCR confidence are
+dropped; per track a weighted vote picks the plate (`Track.plate`), shown next to the car in the
+console ("Серый седан · 123ABC02"), kept on parking sessions and attached to events.

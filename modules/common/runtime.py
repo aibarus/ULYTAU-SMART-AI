@@ -40,25 +40,51 @@ def get_engine(services, tables: list) -> object:
     return engine
 
 
+def _sql_literal(value) -> str | None:
+    """SQL literal of a scalar column default, None if it cannot be written as one."""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    if isinstance(value, str):
+        return "'" + value.replace("'", "''") + "'"
+    return None
+
+
 def _add_missing_columns(engine, tables: list) -> None:
-    """create_all never alters an existing table: add nullable columns a newer model has gained."""
+    """create_all never alters an existing table: add the columns a newer model has gained.
+    Nullable columns are added as they are; NOT NULL ones only with their scalar default
+    (`plate: str = "NA"` → `NOT NULL DEFAULT 'NA'`). Indexed new columns get their index."""
     try:
         from sqlalchemy import inspect, text
         insp = inspect(engine)
         for tbl in tables:
             have = {c["name"] for c in insp.get_columns(tbl.name)}
             for col in tbl.columns:
-                if col.name not in have and col.nullable:
-                    ddl = col.type.compile(dialect=engine.dialect)
+                if col.name in have or col.primary_key:
+                    continue
+                ddl = col.type.compile(dialect=engine.dialect)
+                if not col.nullable:
+                    d = col.default
+                    lit = _sql_literal(d.arg) if d is not None and getattr(d, "is_scalar", False) else None
+                    if lit is None:
+                        continue       # no way to fill the existing rows
+                    ddl += f" NOT NULL DEFAULT {lit}"
+                try:
                     with engine.begin() as conn:
                         conn.execute(text(f'ALTER TABLE "{tbl.name}" ADD COLUMN "{col.name}" {ddl}'))
+                        if col.index:
+                            conn.execute(text(f'CREATE INDEX IF NOT EXISTS "ix_{tbl.name}_{col.name}" '
+                                              f'ON "{tbl.name}" ("{col.name}")'))
+                except Exception:  # noqa: BLE001  one column failing must not block the others
+                    pass
     except Exception:  # noqa: BLE001  a failed migration must not stop the platform
         pass
 
 
 class Settings:
     """Reads settings with a short cache. Dotted keys fall back to the nested object, so both
-    `setting("pk.tariff")` and `setting("pk")["tariff"]` styles work."""
+    `setting("yl.grace_1_4")` and `setting("yl")["grace_1_4"]` styles work."""
 
     def __init__(self, services, ttl: float = 5.0):
         self._s = services

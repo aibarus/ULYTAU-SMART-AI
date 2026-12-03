@@ -165,7 +165,7 @@ class CameraTracker:
         self.camera_id = camera_id
         self.lost_s = float(lost_s)
         # a stationary car that vanishes is almost always hidden (bus, truck, pedestrians, a detection
-        # dip), not gone: keep it much longer so its parking time is not restarted
+        # dip), not gone: keep it much longer so its parking/violation time is not restarted
         self.parked_lost_s = max(float(parked_lost_s), self.lost_s)
         self.reset_gap_s = max(float(reset_gap_s), self.parked_lost_s)
         self._dt_ema: float | None = None   # typical media seconds between processed frames

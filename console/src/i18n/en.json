@@ -1,4 +1,41 @@
 {
+  "telegram": {
+    "title": "Telegram bot",
+    "subtitle": "Send parking fees and fines to anyone who knows the bot password.",
+    "bot": "Bot",
+    "token": "Bot token",
+    "token_ph": "123456789:AA… from {'@'}BotFather",
+    "token_help": "Create a bot with {'@'}BotFather in Telegram and paste its token here.",
+    "token_set": "Token saved ({hint}). Leave as is to keep it, clear the field to remove it.",
+    "password": "Subscription password",
+    "password_change": "New subscription password",
+    "password_help": "People send this password to the bot to subscribe (at least 4 characters).",
+    "password_set": "A password is set. Leave empty to keep it.",
+    "drop_subs": "Unsubscribe everybody (they must send the new password)",
+    "enabled": "Bot on",
+    "saved": "Telegram settings saved",
+    "state_off": "Off",
+    "state_starting": "Starting…",
+    "state_running": "Running",
+    "state_error": "Connection problem",
+    "state_unauthorized": "Token rejected",
+    "state_conflict": "Token used elsewhere",
+    "subscribers_n": "Subscribers: {n}",
+    "how": "How to subscribe",
+    "step1": "Open the bot in Telegram:",
+    "step2": "Send /start.",
+    "step3": "Send the password. To unsubscribe, send /stop.",
+    "notify": "What to send",
+    "notify_tolls": "Parking fees (paid sessions)",
+    "notify_fines": "Fines (yellow line violations)",
+    "notify_camera_offline": "Camera offline",
+    "send_test": "Send test message",
+    "test_result": "Sent: {n}",
+    "subscribers": "Subscribers",
+    "no_subs": "Nobody has subscribed yet",
+    "since": "since {d}",
+    "sent_n": "messages: {n}"
+  },
   "dashboard": {
     "title": "City operations overview",
     "intro": "Monitor camera feeds, see where parking is available, and review detected activity in one place.",
@@ -80,13 +117,12 @@
     "history": "Event History",
     "testing": "Video Testing",
     "alerts": "Alerts",
+    "telegram": "Telegram bot",
     "users": "Users",
     "settings": "Settings",
     "system": "System health"
   },
   "shell": {
-    "simulated": "Simulated engine",
-    "simulated_hint": "The server is using its simulated detection engine.",
     "product": "Operations console",
     "skip": "Skip to content",
     "expand_nav": "Expand sidebar",
@@ -174,6 +210,7 @@
     "err_modules": "Pick at least one module."
   },
   "health": {
+    "error": "Engine error",
     "online": "Online",
     "connecting": "Reconnecting",
     "offline": "No signal",
@@ -191,6 +228,9 @@
     "overlay_space": "Parking space outline",
     "overlay_parked": "Parked",
     "overlay_billable": "Billable",
+    "overlay_yl_1_4": "1.4 solid · no stopping",
+    "overlay_yl_1_10": "1.10 dashed · no parking",
+    "overlay_yl_1_17": "1.17 zigzag · bus stop / taxi",
     "subtitle": "Watch camera feeds and see detection overlays as they update.",
     "recorded": "Recorded video",
     "online_total": "Online {online} / {total}",
@@ -295,6 +335,23 @@
     "more": "Port, channel and stream address"
   },
   "geom": {
+    "auto": "Auto",
+    "auto_hint": "Propose parking spaces and the lot boundary from the live picture (nothing is saved until you press Save)",
+    "auto_running": "Analysing…",
+    "auto_proposed": "{n} spaces proposed",
+    "auto_review": "Check them on the picture: move, delete or add spaces as needed ({gaps} were filled between parked cars). Keep them, then press Save.",
+    "auto_keep": "Keep",
+    "auto_discard": "Discard",
+    "auto_kept": "Proposed zones kept — edit them and press Save",
+    "auto_replace_q": "Replace the existing parking spaces and boundary with the proposal? (Cancel adds the proposal next to them.) Yellow-line zones and gates are kept.",
+    "auto_reason_none": "Nothing to propose: no parked cars were found",
+    "auto_reason_no_frame": "No picture from the camera yet",
+    "auto_reason_no_signal": "The camera shows no picture (no signal)",
+    "auto_reason_too_dark": "The picture is too dark to find parked cars",
+    "auto_reason_camera_moving": "The camera is moving — try again when it is still",
+    "auto_reason_no_vehicles": "No cars in view — try when the lot has some parked cars",
+    "auto_reason_no_stationary": "No parked (standing) cars found — only moving traffic",
+    "auto_reason_detector_unavailable": "The vehicle detector is not available (models missing)",
     "title": "Zones and spaces",
     "tools": "Drawing tools",
     "select": "Select",
@@ -345,7 +402,17 @@
     "k_dbl": "Double-click",
     "k_insert": "add a point on an edge",
     "k_click": "click",
-    "k_remove_pt": "remove a point"
+    "k_remove_pt": "remove a point",
+    "divide": "Divide into spaces",
+    "divide_hint": "Draw one parking space around a whole row (4 corners: from the first stall to the last), select it and press this: the row is split into stalls in perspective",
+    "divide_pick": "Select a 4-corner parking space drawn around a row",
+    "divide_running": "Dividing…",
+    "divide_result": "Row divided into {n} spaces",
+    "divide_from_lines": "from the markings and cars",
+    "divide_from_cars": "from the size of the cars",
+    "divide_from_default": "markings not visible: check the count",
+    "divide_fewer": "Fewer spaces",
+    "divide_more": "More spaces"
   },
   "yl": {
     "title": "Review queue",
@@ -380,7 +447,15 @@
     "reject_confirm": "Reject violation",
     "confirmed_toast": "Confirmed: {what}",
     "rejected_toast": "Rejected",
-    "reason": {"passengers": "Passengers getting in or out", "loading": "Loading or unloading", "forced_stop": "Forced stop", "emergency": "Emergency", "police": "Directed by police", "false_detection": "False detection", "other": "Other"},
+    "reason": {
+      "passengers": "Passengers getting in or out",
+      "loading": "Loading or unloading",
+      "forced_stop": "Forced stop",
+      "emergency": "Emergency",
+      "police": "Directed by police",
+      "false_detection": "False detection",
+      "other": "Other"
+    },
     "stood_of": "Stood {d} of {l} allowed",
     "left_at": "Left: {t}",
     "left_still": "Left: still there",
@@ -391,7 +466,19 @@
     "date_to": "To",
     "shown_of": "Showing {n} of {total}",
     "show_more": "Show more",
-    "see_all": "All"
+    "see_all": "All",
+    "subtitle": "Cars that stood on yellow markings 1.4, 1.10 and 1.17 longer than allowed. Check the photos and decide on each fine.",
+    "queue_hint": "Fine candidates waiting for an operator",
+    "today": "Today",
+    "confirmed_today": "Fines confirmed today",
+    "fines_today": "Fines today, for reference",
+    "fines_today_hint": "5 MRP × {n} ₸ each",
+    "rejected_today": "Rejected today",
+    "marking": "Marking",
+    "nothing_selected": "Nothing to review here.",
+    "repeat": "Repeat offence",
+    "no_plate": "Plate not read",
+    "exemption": "Exemption (taxi, route…)"
   },
   "pk": {
     "grace_short": "free",
@@ -631,22 +718,127 @@
     "no_logs": "The log is empty for now"
   },
   "enum": {
-    "cls": {"car": "Car", "truck": "Truck", "bus": "Bus", "motorcycle": "Motorcycle"},
-    "body": {"sedan": "sedan", "hatchback": "hatchback", "suv": "SUV", "crossover": "crossover", "minivan": "minivan", "pickup": "pickup", "van": "van", "unknown": "unknown"},
-    "colour": {"white": "white", "black": "black", "grey": "grey", "silver": "silver", "red": "red", "blue": "blue", "green": "green", "yellow": "yellow", "brown": "brown", "beige": "beige", "orange": "orange", "unknown": "unknown colour"},
-    "zone": {"yellow_1_4": "No stopping (1.4)", "yellow_1_10": "No parking (1.10)", "yellow_1_17": "Stop / taxi stand (1.17)", "space": "Parking space", "gate": "Gate line", "boundary": "Analysis area"},
-    "vstatus": {"pending": "To review", "confirmed": "Confirmed", "rejected": "Rejected"},
-    "session": {"grace": "Free period", "billable": "Paying", "closed": "Closed"},
-    "category": {"taxi": "Taxi", "route": "Route transport", "municipal": "Municipal", "emergency": "Emergency service", "subscriber": "Subscriber", "resident": "Resident", "disabled": "Disabled driver", "staff": "Staff"},
-    "tag": {"regular": "Regular", "disabled": "Disabled", "reserved": "Reserved", "ev": "Electric vehicle"},
-    "direction": {"in": "Entry", "out": "Exit", "both": "Both ways"},
-    "reason": {"zone_enter": "Entered zone", "zone_exit": "Left zone", "violation_start": "Stopped", "violation": "Violation", "space_occupied": "Parked", "space_freed": "Space freed", "gate_in": "Gate in", "gate_out": "Gate out", "manual": "Manual"},
-    "event": {"zone_enter": "Entered zone", "zone_exit": "Left zone", "stationary": "Stopped", "violation_candidate": "Violation", "space_occupied": "Space taken", "space_freed": "Space freed", "gate_cross": "Crossed gate", "session_open": "Session opened", "session_close": "Session closed", "camera_online": "Camera online", "camera_offline": "Camera offline"},
-    "alert": {"violation_candidate": "New violation", "lot_almost_full": "Lot almost full", "camera_offline": "Camera offline"},
-    "channel": {"telegram": "Telegram", "webhook": "Webhook", "mqtt": "MQTT"},
-    "delivery": {"sent": "sent", "failed": "failed", "retrying": "retrying", "pending": "pending"},
-    "role": {"admin": "Administrator", "operator": "Operator", "viewer": "Viewer"},
-    "source": {"rtsp": "RTSP", "mjpeg": "HTTP MJPEG", "snapshot": "Snapshot URL", "usb": "USB camera", "file": "Video file"}
+    "cls": {
+      "car": "Car",
+      "truck": "Truck",
+      "bus": "Bus",
+      "motorcycle": "Motorcycle"
+    },
+    "body": {
+      "sedan": "sedan",
+      "hatchback": "hatchback",
+      "suv": "SUV",
+      "crossover": "crossover",
+      "minivan": "minivan",
+      "pickup": "pickup",
+      "van": "van",
+      "unknown": "unknown"
+    },
+    "colour": {
+      "white": "white",
+      "black": "black",
+      "grey": "grey",
+      "silver": "silver",
+      "red": "red",
+      "blue": "blue",
+      "green": "green",
+      "yellow": "yellow",
+      "brown": "brown",
+      "beige": "beige",
+      "orange": "orange",
+      "unknown": "unknown colour"
+    },
+    "zone": {
+      "yellow_1_4": "No stopping (1.4)",
+      "yellow_1_10": "No parking (1.10)",
+      "yellow_1_17": "Stop / taxi stand (1.17)",
+      "space": "Parking space",
+      "gate": "Gate line",
+      "boundary": "Analysis area"
+    },
+    "vstatus": {
+      "pending": "To review",
+      "confirmed": "Confirmed",
+      "rejected": "Rejected"
+    },
+    "session": {
+      "grace": "Free period",
+      "billable": "Paying",
+      "closed": "Closed"
+    },
+    "category": {
+      "taxi": "Taxi",
+      "route": "Route transport",
+      "municipal": "Municipal",
+      "emergency": "Emergency service",
+      "subscriber": "Subscriber",
+      "resident": "Resident",
+      "disabled": "Disabled driver",
+      "staff": "Staff"
+    },
+    "tag": {
+      "regular": "Regular",
+      "disabled": "Disabled",
+      "reserved": "Reserved",
+      "ev": "Electric vehicle"
+    },
+    "direction": {
+      "in": "Entry",
+      "out": "Exit",
+      "both": "Both ways"
+    },
+    "reason": {
+      "zone_enter": "Entered zone",
+      "zone_exit": "Left zone",
+      "violation_start": "Stopped",
+      "violation": "Violation",
+      "space_occupied": "Parked",
+      "space_freed": "Space freed",
+      "gate_in": "Gate in",
+      "gate_out": "Gate out",
+      "manual": "Manual"
+    },
+    "event": {
+      "zone_enter": "Entered zone",
+      "zone_exit": "Left zone",
+      "stationary": "Stopped",
+      "violation_candidate": "Violation",
+      "space_occupied": "Space taken",
+      "space_freed": "Space freed",
+      "gate_cross": "Crossed gate",
+      "session_open": "Session opened",
+      "session_close": "Session closed",
+      "camera_online": "Camera online",
+      "camera_offline": "Camera offline"
+    },
+    "alert": {
+      "violation_candidate": "New violation",
+      "lot_almost_full": "Lot almost full",
+      "camera_offline": "Camera offline"
+    },
+    "channel": {
+      "telegram": "Telegram",
+      "webhook": "Webhook",
+      "mqtt": "MQTT"
+    },
+    "delivery": {
+      "sent": "sent",
+      "failed": "failed",
+      "retrying": "retrying",
+      "pending": "pending"
+    },
+    "role": {
+      "admin": "Administrator",
+      "operator": "Operator",
+      "viewer": "Viewer"
+    },
+    "source": {
+      "rtsp": "RTSP",
+      "mjpeg": "HTTP MJPEG",
+      "snapshot": "Snapshot URL",
+      "usb": "USB camera",
+      "file": "Video file"
+    }
   },
   "car": {
     "unknown": "Car"

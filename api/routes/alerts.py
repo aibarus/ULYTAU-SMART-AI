@@ -13,7 +13,7 @@ from ..models import AlertChannel, AlertEvent, AlertRule
 router = APIRouter(prefix="/api", tags=["alerts"])
 
 CHANNEL_TYPES = ("telegram", "webhook", "mqtt")
-EVENT_TYPES = ("lot_almost_full", "camera_offline", "camera_online",
+EVENT_TYPES = ("violation_candidate", "lot_almost_full", "camera_offline", "camera_online",
                "session_open", "session_close", "space_occupied", "space_freed", "zone_enter", "zone_exit",
                "stationary", "gate_cross")
 SECRET_KEYS = ("bot_token", "password", "secret")
@@ -135,8 +135,8 @@ async def test_channel(cid: int, ctx: AppContext = Depends(get_ctx)):
 def _check_rule(body: RuleIn) -> None:
     if body.event_type not in EVENT_TYPES:
         raise HTTPException(422, f"unknown event_type {body.event_type}")
-    if body.module not in (None, "", "parking", "core"):
-        raise HTTPException(422, "module must be parking or empty")
+    if body.module not in (None, "", "yellow_line", "parking", "core"):
+        raise HTTPException(422, "module must be yellow_line, parking or empty")
     th = body.params.get("threshold_pct")
     if th is not None and not 0 < float(th) <= 100:
         raise HTTPException(422, "threshold_pct must be 1-100")

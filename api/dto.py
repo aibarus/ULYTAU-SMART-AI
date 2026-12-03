@@ -25,9 +25,6 @@ def camera_dto(c: Camera, health: dict) -> dict:
             "infer_size": c.infer_size, "health": health}
 
 
-ZONE_KINDS = ("space", "gate", "boundary")      # zone rows of other (removed) kinds are ignored
-
-
 def zone_from_row(r: ZoneRow) -> Zone:
     return Zone(id=r.id, camera_id=r.camera_id, kind=r.kind, label=r.label,
                 polygon=[(float(p[0]), float(p[1])) for p in (r.polygon or [])], params=dict(r.params or {}))

@@ -6,7 +6,7 @@ from tests.api.helpers import CAMERA, ROAD_ZONE, add_camera, wait_for
 def test_camera_crud(api):
     assert api.get("/api/cameras").json() == []
     cam = add_camera(api)
-    assert cam["id"] > 0 and cam["password"] == "***" and cam["modules"] == ["parking"]
+    assert cam["id"] > 0 and cam["password"] == "***" and cam["modules"] == ["yellow_line"]
     assert set(cam["health"]) == {"state", "fps", "latency_ms", "last_frame_ts", "error"}
     # editing with the masked password keeps the stored one
     r = api.put(f"/api/cameras/{cam['id']}", json={**CAMERA, "name": "Renamed", "password": "***"})
@@ -130,6 +130,7 @@ def test_live_shows_tracks_and_module_state(api, stub):
                       "stationary_s", "zone_ids"}
     assert "global_id" not in t
     assert "parking" in live["modules"]
+    assert "yellow_line" in live["modules"]
     assert wait_for(lambda: stub.updates > 0 and stub.ticks > 0)
 
 
@@ -161,7 +162,7 @@ def test_stream_width_is_snapped_and_jpeg_cache_is_bounded():
     from api.engine_adapter import BaseAdapter
     from api.routes.cameras import _snap_width
 
-    assert [_snap_width(w) for w in (0, -5, 100, 480, 481, 1300, 5000)] == [0, 0, 320, 480, 640, 1920, 0]
+    assert [_snap_width(w) for w in (0, -5, 100, 480, 481, 1300, 5000)] == [0, 0, 320, 480, 640, 1920, 1920]
     a = BaseAdapter()
     img = None
     for w in range(64, 364):

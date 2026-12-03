@@ -1,1 +1,1 @@
-"""Helpers shared by the platform modules."""
+"""Helpers shared by the Yellow Line and Parking modules."""

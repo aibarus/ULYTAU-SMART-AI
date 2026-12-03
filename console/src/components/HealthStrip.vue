@@ -8,7 +8,7 @@ const { t } = useI18n()
 
 function tone(c: Camera): string {
   if (!c.enabled) return 'off'
-  return { online: 'ok', connecting: 'warn', offline: 'due', disabled: 'off' }[c.health.state]
+  return { online: 'ok', connecting: 'warn', offline: 'due', disabled: 'off', error: 'due' }[c.health.state]
 }
 function fresh(c: Camera): string {
   if (!c.health.last_frame_ts) return '—'
@@ -24,7 +24,7 @@ function fresh(c: Camera): string {
         <span class="sq" />
         <span class="name">{{ c.name }}</span>
         <span v-if="c.enabled && c.health.state === 'online'" class="mono m">{{ c.health.fps.toFixed(1) }} {{ t('health.fps') }} · {{ c.health.latency_ms }} {{ t('health.ms') }} · {{ fresh(c) }}</span>
-        <span v-else class="m">{{ t(`health.${c.enabled ? c.health.state : 'disabled'}`) }}</span>
+        <span v-else class="m" :title="c.health.error ?? undefined">{{ t(`health.${c.enabled ? c.health.state : 'disabled'}`) }}</span>
       </RouterLink>
     </li>
   </ul>

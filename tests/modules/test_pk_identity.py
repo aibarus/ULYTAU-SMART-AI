@@ -190,6 +190,7 @@ def test_gate_out_closes_the_session_whose_car_is_gone_not_a_neighbour_still_the
 def test_testing_mode_scales_physical_tolerances():
     services = FakeServices()
     services.clock_scale = 30.0               # a test job at 30× speed-up
+    services.settings["pk.occupy_s"] = 10
     m = make_module(services)
     for ts in range(0, 200, 5):               # car parked: needs occupy_s × 30 = 300 scaled s
         frame(m, ts, car(ts))

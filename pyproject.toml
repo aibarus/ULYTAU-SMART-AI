@@ -9,6 +9,9 @@ dependencies = [
   "onnxruntime>=1.19", "openvino>=2024.4",
   "supervision>=0.24",
   "reportlab>=4.2", "paho-mqtt>=2.1", "psutil>=6", "requests>=2.32", "trackers",
+  # licence plates (CPU onnxruntime above; no extras, so no GPU runtime is pulled in).
+  # The models are downloaded on first use into models/alpr (python tools/fetch_models.py).
+  "fast-alpr>=0.4,<0.5", "fast-plate-ocr>=1.1,<1.2", "open-image-models>=0.6,<0.7",
 ]
 
 [project.optional-dependencies]

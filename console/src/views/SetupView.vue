@@ -15,7 +15,7 @@ const { t } = useI18n()
 const username = ref('admin')
 const password = ref('')
 const repeat = ref('')
-const modules = ref<ModuleName[]>(['parking'])
+const modules = ref<ModuleName[]>(['yellow_line', 'parking'])
 const busy = ref(false)
 const error = ref<string | null>(null)
 
@@ -83,6 +83,10 @@ async function submit(): Promise<void> {
 
       <fieldset class="group">
         <legend>{{ t('setup.modules') }}</legend>
+        <label class="check mod">
+          <input v-model="modules" type="checkbox" value="yellow_line" />
+          <span><b>{{ t('module.yellow_line') }}</b><br /><span class="small muted">{{ t('setup.yl_desc') }}</span></span>
+        </label>
         <label class="check mod">
           <input v-model="modules" type="checkbox" value="parking" />
           <span><b>{{ t('module.parking') }}</b><br /><span class="small muted">{{ t('setup.pk_desc') }}</span></span>

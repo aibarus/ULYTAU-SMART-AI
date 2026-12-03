@@ -51,6 +51,8 @@ def caption(event: dict, tr: Tr, camera_name: str = "", zone_label: str = "", tz
         lines.append(f"{tr('alert.zone', 'Zone')}: {' · '.join(x for x in (z, zone_label) if x)}")
     if "duration_s" in data:
         lines.append(f"{tr('alert.duration', 'Duration')}: {fmt_duration(float(data['duration_s']))}")
+    if "fine_kzt" in data:
+        lines.append(f"{tr('alert.fine', 'Fine (reference)')}: {fmt_kzt(float(data['fine_kzt']))}")
     if "amount_kzt" in data:
         lines.append(f"{tr('alert.amount', 'Amount')}: {fmt_kzt(float(data['amount_kzt']))}")
     if "occupancy_pct" in data:

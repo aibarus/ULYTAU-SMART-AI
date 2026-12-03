@@ -8,9 +8,11 @@ from modules.common.geometry import bottom_half_overlap, point_in_polygon, segme
 from modules.common import appearance as ap
 from modules.common.runtime import Settings, fmt_dt, fmt_duration, fmt_kzt
 from modules.parking import create_module as parking
+from modules.yellow_line import create_module as yellow_line
 
 
 @pytest.mark.parametrize("factory,name,kinds", [
+    (yellow_line, "yellow_line", {"yellow_1_4", "yellow_1_10", "yellow_1_17"}),
     (parking, "parking", {"space", "gate"}),
 ])
 def test_modules_follow_protocol(factory, name, kinds):
@@ -61,9 +63,35 @@ def test_formatting_in_almaty():
 def test_settings_dotted_and_nested():
     class S:
         def setting(self, key, default=None):
-            return {"pk": {"free_s": 45}, "mrp_kzt": 4325}.get(key, default)
+            return {"yl": {"grace_1_4": 45}, "mrp_kzt": 4325}.get(key, default)
 
     st = Settings(S())
-    assert st.get("pk.free_s", 60) == 45
-    assert st.get("pk.occupy_s", 10) == 10
+    assert st.get("yl.grace_1_4", 60) == 45
+    assert st.get("yl.limit_1_10", 300) == 300
     assert st.get("mrp_kzt") == 4325
+
+
+def test_get_engine_adds_columns_a_newer_model_gained():
+    """An existing DB created before YLViolation.category must keep working (no manual migration)."""
+    from sqlalchemy import inspect, text
+    from sqlalchemy.pool import StaticPool
+    from sqlmodel import create_engine
+
+    from modules.common.runtime import get_engine
+    from modules.yellow_line.models import YLViolation
+
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with eng.begin() as c:
+        c.execute(text("CREATE TABLE yl_violation (id INTEGER PRIMARY KEY, camera_id INTEGER, zone_id INTEGER, "
+                       "zone_kind VARCHAR, zone_label VARCHAR, track_id INTEGER, plate VARCHAR, plate_conf FLOAT, "
+                       "plate_manual BOOLEAN, vehicle_cls VARCHAR, body VARCHAR, colour VARCHAR, started_ts FLOAT, "
+                       "flagged_ts FLOAT, ended_ts FLOAT, duration_s FLOAT, limit_s FLOAT, status VARCHAR, "
+                       "reject_reason VARCHAR, decided_ts FLOAT, repeat BOOLEAN, fine_mrp INTEGER, fine_kzt INTEGER, "
+                       "snapshot_ids_json VARCHAR, end_snapshot_id INTEGER)"))
+
+    class S:
+        def setting(self, key, default=None):
+            return eng if key == "_db_engine" else default
+
+    get_engine(S(), [YLViolation])
+    assert "category" in {c["name"] for c in inspect(eng).get_columns("yl_violation")}

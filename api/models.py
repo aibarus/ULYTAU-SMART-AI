@@ -155,3 +155,6 @@ class JobRow(SQLModel, table=True):
     height: int = 0
     duration_s: float = 0.0
     video_fps: float = 0.0
+
+
+from .telegram_models import TelegramSubscriber  # noqa: E402,F401  (registers the bot's table)

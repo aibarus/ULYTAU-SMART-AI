@@ -16,6 +16,7 @@ Lower-level:
                                                    # only if the source changed
     cm.latest(cam_id) -> Frame | None
     cm.latest_jpeg(cam_id, quality=80, max_width=None) -> bytes | None   (cached per frame)
+    fit_width(img, width) / jpeg_bytes(img, quality)   # the cheap live-view downscale + encode
     cm.wait_frame(cam_id, after_seq, timeout) -> Frame | None           (for MJPEG streaming)
     cm.health(cam_id) -> {"state","fps","latency_ms","last_frame_ts","error"}
 """
@@ -35,6 +36,44 @@ from engine.types import Frame
 log = logging.getLogger(__name__)
 
 HealthCallback = Callable[[int, dict], None]
+
+# Live view never sends more than this many pixels across (a 4K camera is shown at 1920 wide).
+MAX_VIEW_WIDTH = 1920
+
+
+def fit_width(img, width: int | None):
+    """`img` downscaled to `width` px wide (aspect kept); never upscaled, returned as is when it already fits.
+
+    Decoded frames keep the camera's native resolution; this is only for display. Cheap on purpose: exact 2x
+    INTER_AREA halvings (OpenCV's fast integer path) while the image is at least twice too wide, then a single
+    INTER_LINEAR step of less than 2x, where bilinear barely aliases. A plain INTER_AREA at a fractional factor
+    (1920 -> 1280) costs about 5x more CPU for a difference nobody sees in a moving picture."""
+    w = int(width or 0)
+    if w <= 0 or img.shape[1] <= w:
+        return img
+    out = img
+    while out.shape[1] >= 2 * w:
+        out = cv2.resize(out, (out.shape[1] // 2, max(1, out.shape[0] // 2)), interpolation=cv2.INTER_AREA)
+    if out.shape[1] != w:
+        h = max(1, round(img.shape[0] * w / img.shape[1]))
+        out = cv2.resize(out, (w, h), interpolation=cv2.INTER_LINEAR)
+    return out
+
+
+def _jpeg_params(quality: int) -> list[int]:
+    # baseline, no Huffman optimisation (an extra pass for ~3 % smaller files), 4:2:0 chroma: libjpeg-turbo's
+    # SIMD fast path
+    p = [cv2.IMWRITE_JPEG_QUALITY, int(quality), cv2.IMWRITE_JPEG_OPTIMIZE, 0, cv2.IMWRITE_JPEG_PROGRESSIVE, 0]
+    sf = getattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR", None)
+    sf420 = getattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR_420", None)
+    if sf is not None and sf420 is not None:
+        p += [sf, sf420]
+    return p
+
+
+def jpeg_bytes(img, quality: int = 85) -> bytes | None:
+    ok, buf = cv2.imencode(".jpg", img, _jpeg_params(quality))
+    return buf.tobytes() if ok else None
 _SOURCE_KEYS = ("source_type", "url", "username", "password", "preset", "channel", "options")
 
 
@@ -342,17 +381,14 @@ class CameraManager:
             cached = cam._jpeg
         if f is None:
             return None
-        mw = int(max_width or 0)
+        mw = min(int(max_width or 0) or MAX_VIEW_WIDTH, MAX_VIEW_WIDTH)
+        if f.image.shape[1] <= mw:
+            mw = 0   # native size: every request that would not shrink the frame shares one encode
         if cached and cached[0] == f.seq and (int(quality), mw) in cached[1]:
             return cached[1][(int(quality), mw)]
-        img = f.image
-        if mw and img.shape[1] > mw:
-            s = mw / img.shape[1]
-            img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, int(quality)])
-        if not ok:
+        data = jpeg_bytes(fit_width(f.image, mw), int(quality))
+        if data is None:
             return None
-        data = buf.tobytes()
         with cam.lock:
             if cam._jpeg is None or cam._jpeg[0] != f.seq:
                 cam._jpeg = (f.seq, {})

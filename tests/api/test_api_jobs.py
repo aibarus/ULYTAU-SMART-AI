@@ -19,13 +19,13 @@ def clip(tmp_path):
     return p.read_bytes()
 
 
-ZONE = {"id": 0, "camera_id": 0, "kind": "space", "label": "Test zone",
+ZONE = {"id": 0, "camera_id": 0, "kind": "yellow_1_10", "label": "Test zone",
         "polygon": [[60, 100], [260, 100], [260, 230], [60, 230]], "params": {}}
 
 
 def test_job_lifecycle(api, clip):
     r = api.post("/api/testing/jobs", files={"video": ("clip.mp4", clip, "video/mp4")},
-                 data={"modules": "parking", "speedup": "30"})
+                 data={"modules": "yellow_line,parking", "speedup": "30"})
     assert r.status_code == 201, r.text
     job_id = r.json()["job_id"]
     j = api.get(f"/api/testing/jobs/{job_id}").json()
@@ -75,15 +75,15 @@ def test_job_lifecycle(api, clip):
 
 def test_job_with_zones_upfront_and_validation(api, clip):
     r = api.post("/api/testing/jobs", files={"video": ("clip.mp4", clip, "video/mp4")},
-                 data={"modules": "parking", "speedup": "5", "zones": json.dumps([ZONE])})
+                 data={"modules": "yellow_line", "speedup": "5", "zones": json.dumps([ZONE])})
     job_id = r.json()["job_id"]
     assert api.get(f"/api/testing/jobs/{job_id}").json()["state"] == "ready"
     assert any(j["id"] == job_id for j in api.get("/api/testing/jobs").json())
     bad = api.post("/api/testing/jobs", files={"video": ("clip.mp4", b"not a video", "video/mp4")},
-                   data={"modules": "parking", "speedup": "5"})
+                   data={"modules": "yellow_line", "speedup": "5"})
     assert bad.status_code == 422
     assert api.post("/api/testing/jobs", files={"video": ("clip.mp4", clip, "video/mp4")},
-                    data={"modules": "parking", "speedup": "500"}).status_code == 422
+                    data={"modules": "yellow_line", "speedup": "500"}).status_code == 422
     assert api.post("/api/testing/jobs", files={"video": ("clip.mp4", clip, "video/mp4")},
                     data={"modules": "speeding", "speedup": "5"}).status_code == 422
     assert api.get("/api/testing/jobs/nope").status_code == 404
@@ -93,7 +93,7 @@ def test_job_with_zones_upfront_and_validation(api, clip):
 
 def test_job_progress_on_ws(api, clip):
     job_id = api.post("/api/testing/jobs", files={"video": ("clip.mp4", clip, "video/mp4")},
-                      data={"modules": "parking", "speedup": "10", "zones": json.dumps([ZONE])}).json()["job_id"]
+                      data={"modules": "yellow_line", "speedup": "10", "zones": json.dumps([ZONE])}).json()["job_id"]
     with api.c.websocket_connect(f"/ws?token={api.token}") as ws:
         api.post(f"/api/testing/jobs/{job_id}/start")
         states = []

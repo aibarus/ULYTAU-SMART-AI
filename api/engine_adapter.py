@@ -1,9 +1,10 @@
 """The only place the API touches the vision engine.
 
-`EngineAdapter` is the interface the platform needs. `BaseAdapter` gives working defaults
-(presets, ONVIF probe, test-connect, snapshot files, overlay drawing); `RealEngine` binds it to
-the engine package; `FakeEngine` (api/fake_engine.py) produces synthetic tracks so the whole API
-and console run without models or cameras. Pick one with ENGINE=real|fake.
+`BaseAdapter` is the interface the platform needs, with working defaults (presets, ONVIF probe,
+test-connect, snapshot files, overlay drawing); `RealEngine` binds it to the engine package.
+When the engine cannot run (models missing, a broken install) `make_adapter` returns an
+`UnavailableEngine` instead: the API and console stay up and every camera reports the reason.
+There is no simulated engine in the product; tests bring their own adapter.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from engine.types import Track, TrackUpdate, Zone
 from . import overlay
 
 log = logging.getLogger("engine_adapter")
+_ROOT = Path(__file__).resolve().parent.parent
 
 UpdateCb = Callable[[TrackUpdate], None]
 HealthCb = Callable[[int, dict], None]
@@ -102,6 +104,7 @@ class BaseAdapter:
     """Interface + defaults. Subclasses implement the camera runtime."""
 
     kind = "base"
+    error: str | None = None          # why the vision engine is not running (None while it is fine)
     # (camera, variant, quality, width) entries, each pinning one frame; widths are snapped by the API
     JPEG_CACHE_MAX = 64
 
@@ -339,39 +342,79 @@ class RealEngine(BaseAdapter):
 
     def __init__(self) -> None:
         super().__init__()
-        from engine.camera_manager import CameraManager  # raises ImportError until merged
+        missing = missing_models()
+        if missing:
+            raise EngineUnavailable(missing)
+        from engine.camera_manager import CameraManager
 
-        self.cm = CameraManager(on_update=self._emit_update, on_health=self._emit_health)
+        self.cm = CameraManager(on_update=self._emit_update, on_health=self._engine_health)
+        self._ids: set[int] = set()          # cameras known while failed (the manager is stopped then)
+
+    def _engine_health(self, camera_id: int, health: dict) -> None:
+        if self.error is None:               # after a failed start late reports from ingest must not win
+            self._emit_health(camera_id, health)
 
     def start(self) -> None:
-        self.cm.start()
+        try:
+            self.cm.start()
+        except Exception as e:  # noqa: BLE001 - e.g. the detector model is unreadable
+            self._fail(e)
+
+    def _fail(self, e: BaseException) -> None:
+        """Detector could not start: stop the camera threads and report the reason on every camera."""
+        self.error = describe_failure(e)
+        self.kind = "unavailable"
+        log.error("vision engine unavailable: %s (the console stays up; cameras show this error)", self.error,
+                  exc_info=e)
+        ids = self.cm.camera_ids()
+        try:
+            self.cm.stop()
+        except Exception:  # noqa: BLE001
+            log.exception("stopping the camera manager after the failed start")
+        self._ids = set(ids)
+        for cid in ids:
+            self._emit_health(cid, self.health(cid))
 
     def stop(self) -> None:
-        self.cm.stop()
+        if self.error is None:
+            self.cm.stop()
 
     def upsert_camera(self, spec: CameraSpec) -> None:
+        if self.error is not None:
+            self._ids.add(spec.id)
+            self._emit_health(spec.id, self.health(spec.id))
+            return
         self.cm.upsert(spec)
 
     def remove_camera(self, camera_id: int) -> None:
-        self.cm.remove(camera_id)
+        self._ids.discard(camera_id)
+        if self.error is None:
+            self.cm.remove(camera_id)
         self.forget_jpeg(camera_id)
         self._sizes.pop(camera_id, None)
 
     def set_zones(self, camera_id: int, zones: list[Zone]) -> None:
-        self.cm.set_zones(camera_id, zones)
+        if self.error is None:
+            self.cm.set_zones(camera_id, zones)
 
     def health(self, camera_id: int) -> dict:
+        if self.error is not None:
+            return offline_health("error", self.error)
         return self.cm.health(camera_id) or offline_health()
 
     def latest_frame(self, camera_id: int) -> np.ndarray | None:
+        if self.error is not None:
+            return None
         return self.cm.latest_frame(camera_id)
 
     def frame_size(self, camera_id: int) -> tuple[int, int] | None:
-        fn = getattr(self.cm, "frame_size", None)
+        fn = getattr(self.cm, "frame_size", None) if self.error is None else None
         size = fn(camera_id) if fn else None
         return tuple(size) if size else super().frame_size(camera_id)
 
     def latest_jpeg(self, camera_id: int, quality: int = 80, max_width: int | None = None) -> bytes | None:
+        if self.error is not None:
+            return None
         # the engine caches one encode per frame (by sequence number); fall back to ours if it has none
         fn = getattr(self.cm, "latest_jpeg", None)
         if fn is not None:
@@ -379,10 +422,17 @@ class RealEngine(BaseAdapter):
         return super().latest_jpeg(camera_id, quality, max_width)
 
     def stats(self) -> dict:
+        if self.error is not None:
+            return {"workers": [], "error": self.error}
         try:
             return self.cm.stats()
         except AttributeError:
             return {"workers": []}
+
+    def test_source(self, spec: CameraSpec, timeout: float = 6.0) -> SourceTest:
+        if self.error is not None:
+            return SourceTest(False, error=unavailable_message(self.error))
+        return super().test_source(spec, timeout)
 
     def draw_overlay(self, image, zones, tracks, now, extra=None):
         try:
@@ -406,18 +456,104 @@ class RealEngine(BaseAdapter):
             return super().discover(timeout)
 
     def run_test(self, job: JobRun) -> dict:
+        if self.error is not None:
+            raise EngineUnavailable(self.error)
         from engine.testing import runner
         return runner.run(video_path=job.video_path, out_dir=job.out_dir, zones=job.zones, speedup=job.speedup,
                           t0=job.t0, on_update=job.on_update, on_progress=job.on_progress,
                           overlay_extra=job.overlay_extra, should_stop=job.should_stop, max_fps=job.max_fps)
 
 
-def make_adapter(kind: str | None = None, fast: bool = False) -> BaseAdapter:
-    kind = (kind or os.environ.get("ENGINE") or "real").lower()
-    if kind == "real":
-        try:
-            return RealEngine()
-        except Exception as e:  # noqa: BLE001 - engine not merged or failed to load models
-            log.warning("real engine unavailable (%s: %s); using the fake engine", e.__class__.__name__, e)
-    from .fake_engine import FakeEngine
-    return FakeEngine(fast=fast)
+# ------------------------------------------------------------------ engine unavailable
+
+class EngineUnavailable(RuntimeError):
+    """The vision engine cannot run; the message is the user-facing reason."""
+
+    def __str__(self) -> str:
+        return unavailable_message(super().__str__())
+
+
+def unavailable_message(reason: str) -> str:
+    return f"vision engine unavailable: {reason}"
+
+
+def _short_path(p: Path) -> str:
+    try:
+        return str(p.resolve().relative_to(_ROOT))
+    except ValueError:
+        return str(p)
+
+
+def missing_models() -> str | None:
+    """Why the detector cannot load, checked before any camera starts; None when a model is present.
+
+    Mirrors engine.detector: an OpenVINO export (INT8 or FP32) or, failing that, the ONNX file."""
+    try:
+        from engine import paths
+    except Exception:  # noqa: BLE001 - the engine import error is reported by RealEngine itself
+        return None
+    xmls = [d / f"{paths.YOLO_NAME}.xml" for d in (paths.YOLO_OPENVINO_INT8_DIR, paths.YOLO_OPENVINO_DIR)]
+    if any(x.exists() for x in xmls) or paths.YOLO_ONNX.exists():
+        return None
+    return f"models missing: {_short_path(paths.YOLO_OPENVINO_DIR)} (or {_short_path(paths.YOLO_ONNX)})"
+
+
+def describe_failure(e: BaseException) -> str:
+    """One line for the console: what failed, without the repo's absolute path."""
+    if isinstance(e, EngineUnavailable):
+        return str(e.args[0]) if e.args else "unknown error"
+    msg = (str(e).strip() or e.__class__.__name__).replace(str(_ROOT) + os.sep, "").splitlines()[0]
+    if isinstance(e, FileNotFoundError):
+        out = f"models missing: {msg}"
+    elif isinstance(e, ImportError):
+        out = f"engine not installed ({e.__class__.__name__}: {msg})"
+    else:
+        out = f"{e.__class__.__name__}: {msg}"
+    return out if len(out) <= 300 else out[:297] + "..."
+
+
+class UnavailableEngine(BaseAdapter):
+    """Stands in when the real engine cannot be built: no frames, no tracks, every camera in state
+    "error" with the reason, source tests and testing jobs refused. The API and console keep working
+    so the operator sees what is wrong (and can still manage cameras, zones, history and settings)."""
+
+    kind = "unavailable"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__()
+        self.error = reason
+        self._ids: set[int] = set()
+
+    def start(self) -> None:
+        for cid in sorted(self._ids):
+            self._emit_health(cid, self.health(cid))
+
+    def upsert_camera(self, spec: CameraSpec) -> None:
+        self._ids.add(spec.id)
+        self._emit_health(spec.id, self.health(spec.id))
+
+    def remove_camera(self, camera_id: int) -> None:
+        self._ids.discard(camera_id)
+
+    def health(self, camera_id: int) -> dict:
+        return offline_health("error", self.error)
+
+    def stats(self) -> dict:
+        return {"workers": [], "error": self.error}
+
+    def test_source(self, spec: CameraSpec, timeout: float = 6.0) -> SourceTest:
+        return SourceTest(False, error=unavailable_message(self.error or ""))
+
+    def run_test(self, job: JobRun) -> dict:
+        raise EngineUnavailable(self.error or "")
+
+
+def make_adapter() -> BaseAdapter:
+    """The real engine, or an `UnavailableEngine` carrying the reason it cannot run. Never a simulation."""
+    try:
+        return RealEngine()
+    except Exception as e:  # noqa: BLE001 - models missing, engine import failure, ...
+        reason = describe_failure(e)
+        log.error("vision engine unavailable: %s (the console stays up; cameras show this error)", reason,
+                  exc_info=not isinstance(e, EngineUnavailable))
+        return UnavailableEngine(reason)

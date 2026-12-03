@@ -3,9 +3,9 @@
 Space occupancy (per camera, per `space` zone)
 - A track belongs to the space where the lower half of its box overlaps most, if that share
   is ≥ the threshold (default 0.35).
-- free → occupied once such a track has been stationary for ≥ occupy_s (default 10 s). The
+- free → occupied once such a track has been stationary for ≥ occupy_s (default 1 s). The
   session's entry time is the moment the car stopped (Track.stationary_since).
-- occupied → free once no track has belonged to the space for ≥ free_s (default 10 s). The exit
+- occupied → free once no track has belonged to the space for ≥ free_s (default 1 s). The exit
   time is the last frame the car was seen in the space.
 
 Gate lines (zone kind `gate`, two points, params direction in|out|both and in_side left|right,
@@ -33,8 +33,10 @@ from dataclasses import dataclass
 from fastapi import APIRouter
 from sqlmodel import Session, select
 
+from engine.plates import is_kz_plate
 from engine.types import Event, Track, TrackUpdate, Zone
-from modules.common.geometry import bottom_half_overlap, same_spot, segments_intersect, side_of_line
+from modules.common.geometry import bottom_half_overlap, segments_intersect, side_of_line
+from modules.yellow_line.rules import same_spot
 from modules.common import appearance as ap
 from modules.common.runtime import Settings, clock_scale, get_engine
 
@@ -254,6 +256,8 @@ class ParkingModule:
 
     def _emit(self, type_: str, camera_id: int, ts: float, zone_id: int | None, track: Track | None,
               data: dict | None = None, snaps: list[int | None] | None = None) -> None:
+        if type_ == "session_close" and data and data.get("session_id") is not None:
+            data = self._close_details(data)
         try:
             self.services.emit(Event(
                 type=type_, camera_id=camera_id, ts=ts, module="parking", zone_id=zone_id,
@@ -263,6 +267,26 @@ class ParkingModule:
             ))
         except Exception:
             pass
+
+    def _close_details(self, data: dict) -> dict:
+        """session_close carries what a notification needs: plate, space, entry time, duration and
+        the photo of the car standing in the space (existing keys win)."""
+        out = dict(data)
+        try:
+            with Session(self.engine) as s:
+                r = s.get(PKSession, data["session_id"])
+            if r is None:
+                return out
+            end = r.exit_ts if r.exit_ts is not None else self.services.now()
+            out.setdefault("plate", r.plate if r.plate and r.plate != "NA" else None)
+            out.setdefault("space_label", r.space_label)
+            out.setdefault("entry_ts", r.entry_ts)
+            out.setdefault("exit_ts", r.exit_ts)
+            out.setdefault("duration_s", round(max(0.0, end - r.entry_ts), 1))
+            out.setdefault("car_snapshot_id", r.space_snapshot_id or r.entry_snapshot_id)
+        except Exception:
+            pass
+        return out
 
     def _snap(self, update: TrackUpdate | None, track: Track | None, zone: Zone | None, reason: str) -> int | None:
         if update is None:
@@ -307,8 +331,8 @@ class ParkingModule:
     def _spaces_step(self, update: TrackUpdate, spaces: list[Zone], ts: float) -> None:
         cam = update.frame.camera_id
         thr_default = float(self.setting("pk.overlap_threshold", 0.35))
-        occupy_s = float(self.setting("pk.occupy_s", 10)) * self._scale
-        free_s = float(self.setting("pk.free_s", 10)) * self._scale
+        occupy_s = float(self.setting("pk.occupy_s", 1)) * self._scale
+        free_s = float(self.setting("pk.free_s", 1)) * self._scale
         churn_s = CHURN_BIRTH_S * self._scale
         # each track belongs to at most one space: the one its box bottom overlaps most
         members: dict[int, list[Track]] = {z.id: [] for z in spaces}
@@ -517,8 +541,9 @@ class ParkingModule:
             return
         with Session(self.engine) as s:
             r = s.get(PKSession, sp.session_id)
-            if r is not None and r.exit_ts is None and not r.plate_manual and \
-                    (r.plate in (None, "", "NA") or float(p.conf) > (r.plate_conf or 0.0)):
+            if r is not None and r.exit_ts is None and not r.plate_manual and r.plate != p.text and \
+                    (r.plate in (None, "", "NA") or (bool(getattr(p, "valid_kz", False)), float(p.conf)) >
+                     (is_kz_plate(r.plate), r.plate_conf or 0.0)):
                 r.plate, r.plate_conf = p.text, float(p.conf)
                 s.add(r)
                 s.commit()

@@ -3,7 +3,7 @@
 Python types: `engine/types.py`. Module plugin interface: `modules/base.py`. Everything is served on `http://localhost:8000`, with JSON throughout. Times are unix seconds (UTC); the UI shows them in Asia/Almaty. Money is in integer tenge.
 
 ## Auth
-- `POST /api/setup` `{username, password, language, modules:["parking"]}` (works only while no users exist). `GET /api/setup/status` → `{needs_setup}`
+- `POST /api/setup` `{username, password, language, modules:["yellow_line","parking"]}` (works only while no users exist). `GET /api/setup/status` → `{needs_setup}`
 - `POST /api/login` `{username,password}` → `{token, user:{id,username,role,language}}`. Send `Authorization: Bearer <token>` on every later call. WS uses `?token=`.
 - `GET/POST/PUT/DELETE /api/users[/{id}]` (admin only). `PUT /api/users/me` `{language?, password?}`
 - `GET/POST/DELETE /api/api-keys[/{id}]`
@@ -13,8 +13,8 @@ Camera object:
 ```json
 {"id":1,"name":"Абай көш. / Сатпаев","location":"","group":"Street A","source_type":"rtsp|mjpeg|snapshot|usb|file",
  "url":"rtsp://...","username":"","password":"***","preset":"hikvision|dahua|uniview|ezviz|null","channel":1,
- "modules":["parking"],"enabled":true,"fps_cap":8,"infer_size":640,
- "health":{"state":"online|connecting|offline|disabled","fps":7.8,"latency_ms":120,"last_frame_ts":0,"error":null}}
+ "modules":["yellow_line","parking"],"enabled":true,"fps_cap":8,"infer_size":640,
+ "health":{"state":"online|connecting|offline|disabled|error","fps":7.8,"latency_ms":120,"last_frame_ts":0,"error":null}}
 ```
 - `GET /api/cameras`, `POST /api/cameras`, `PUT /api/cameras/{id}`, `DELETE /api/cameras/{id}`
 - `POST /api/cameras/test` with a camera body (no id) → `{ok, width, height, snapshot_b64?, error?}`
@@ -27,27 +27,36 @@ Camera object:
 ## Geometry (zones)
 Zone object = `engine.types.Zone` as JSON: `{"id","camera_id","kind","label","polygon":[[x,y],...],"params":{}}`
 - `GET /api/cameras/{id}/zones`, `PUT /api/cameras/{id}/zones` (replaces the full list; returns it with ids)
+- `POST /api/cameras/{id}/zones/auto` (operator) → `{zones:[{kind:"space"|"boundary",label,polygon(px),confidence,source:"car"|"gap"|"hull",row}], reason:null|"no_frame"|"no_signal"|"too_dark"|"camera_moving"|"no_vehicles"|"no_stationary"|"detector_unavailable", stats, width, height}`; nothing is saved (409 while a run for that camera is in progress)
 - `POST /api/cameras/{id}/zones/copy` `{to_camera_id, transform?: [[3x3]]}`
 
 ## Live
-- `GET /api/live` → `{cameras:[{id, health, tracks:[TrackDTO]}], modules:{parking:{...}}}`
+- `GET /api/live` → `{cameras:[{id, health, tracks:[TrackDTO]}], modules:{yellow_line:{...}, parking:{...}}}`
 - TrackDTO: `{camera_id, track_id, bbox, cls, body, colour, speed, stationary_s, zone_ids}`
 - WS `/ws?token=` sends JSON messages `{"type": ..., "data": ...}`:
   - `tracks` `{camera_id, ts, tracks:[TrackDTO]}` (≤ 4 Hz per camera)
   - `event` = Event JSON (`engine.types.Event`, with `attrs` flattened)
   - `camera_health` `{camera_id, health}`
+  - `yl_timers` `{camera_id, items:[{zone_id, track_id, elapsed_s, limit_s, state:"counting|paused|violation"}]}`
   - `pk_sessions` `{items:[SessionDTO]}` (1 Hz while any session is open)
   - `test_progress` `{job_id, progress, state}`
 
 ## History (photos)
-Snapshot object: `{"id","camera_id","ts","reason":"zone_enter|zone_exit|space_occupied|space_freed|gate_in|gate_out|manual","track_id","cls","body","colour","zone_id","module","frame_url","car_url"}`
+Snapshot object: `{"id","camera_id","ts","reason":"zone_enter|zone_exit|violation_start|violation|space_occupied|space_freed|gate_in|gate_out|manual","track_id","cls","body","colour","zone_id","module","frame_url","car_url"}`
 - `GET /api/history?camera_id&from&to&colour&body&zone_id&module&reason&limit&offset` → `{items, total}`
 - `GET /api/history/timeline?camera_id&from&to&bucket=60` → `[{ts, count}]` (density used for scrubbing)
 - `GET /api/snapshots/{id}/{frame|car}.jpg`
 - `POST /api/history/prune` `{older_than_days}`
 
 ## Plates
-Licence plates are not read, stored or shown anywhere (no `/api/plates`, no plate fields). Categories (`subscriber, resident, disabled, staff` tariff multipliers) are set by an operator per session: `PUT .../category {"category": "taxi"|null}`, list: `GET .../categories` → `{items:[...]}`.
+Licence plates are read by the engine (fast-alpr; models fetched into `models/alpr` by `tools/fetch_models.py`) and stored on parking sessions and Yellow Line violations (`plate`, `plate_conf`); there is no separate `/api/plates`. Categories (`taxi, route, municipal, emergency` exempt in Yellow Line; `subscriber, resident, disabled, staff` tariff multipliers) are set by an operator per session / violation: `PUT .../category {"category": "taxi"|null}`, list: `GET .../categories` → `{items:[...]}`.
+
+## Yellow Line module (`/api/yellow_line`)
+Violation: `{"id","camera_id","zone_id","zone_kind","zone_label","track_id","cls","body","colour","started_ts","flagged_ts","ended_ts","duration_s","status":"pending|confirmed|rejected","reject_reason","repeat":false,"fine_mrp":5,"fine_kzt":21625,"plate":null|"123ABC02","plate_conf":0.0,"snapshot_ids":[...],"category":null|"taxi"}` (`repeat`: the same confidently read plate has a non-rejected violation within 365 days → 10 MRP; list filter `?plate=`)
+- `GET /violations?status&camera_id&from&to` → `{items,total}`
+- `POST /violations/{id}/confirm`, `POST /violations/{id}/reject {reason}`, `PUT /violations/{id}/category {category}`, `GET /categories` (confirming never needs a plate)
+- `GET /violations/{id}/evidence.pdf`, `GET /violations/export.csv?...`
+- `GET /stats?from&to` → `{by_zone_kind, by_hour, confirmed, rejected, pending}`
 
 ## Parking module (`/api/parking`)
 SessionDTO: `{"id","cls","body","colour","space_zone_id","space_label","camera_id","entry_ts","exit_ts","duration_s","state":"grace|billable|closed","category","amount_kzt","entry_snapshot_id","exit_snapshot_id","space_snapshot_id","track_id","closed_by"}`
@@ -69,8 +78,8 @@ SessionDTO: `{"id","cls","body","colour","space_zone_id","space_label","camera_i
 - `GET /api/alerts?limit` (history), `POST /api/alerts/{id}/retry`
 
 ## Settings / system
-- `GET/PUT /api/settings` → `{language_default, modules_enabled, mrp_kzt:4325, retention_days:14, engine:{workers:2, cpu_budget_pct:80}}`
-- `GET /api/system/health` → `{cpu_pct, mem_mb, workers:[{id, busy_pct, infer_ms}], cameras:[{id, fps, latency_ms, state}], uptime_s}`
+- `GET/PUT /api/settings` → `{language_default, modules_enabled, mrp_kzt:4325, retention_days:14, yl:{grace_1_4:60, limit_1_10:300, grace_1_17:30, congestion_pct:60}, engine:{workers:2, cpu_budget_pct:80}}`
+- `GET /api/system/health` → `{cpu_pct, mem_mb, workers:[{id, busy_pct, infer_ms}], cameras:[{id, fps, latency_ms, state}], uptime_s, engine:"real"|"unavailable", engine_error:null|str}` (no fake/simulated engine: if models are missing the engine is `unavailable` and every camera reports `state:"error"` with the reason)
 - `GET /api/system/logs?lines=200`
 
 ## i18n

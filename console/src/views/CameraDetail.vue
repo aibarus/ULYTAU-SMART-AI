@@ -8,6 +8,7 @@ import { useAsync } from '../lib/useAsync'
 import { formatTime } from '../lib/format'
 import { useWords } from '../lib/words'
 import LiveFrame from '../components/LiveFrame.vue'
+import YlLedger from '../components/YlLedger.vue'
 import FullscreenButton from '../components/FullscreenButton.vue'
 import SpaceTable from '../components/SpaceTable.vue'
 import SpacePanel from '../components/SpacePanel.vue'
@@ -20,7 +21,7 @@ const props = defineProps<{ id: string }>()
 const live = useLive()
 const s = useSession()
 const { t } = useI18n()
-const { en, describe } = useWords()
+const { en, describe, zoneCode } = useWords()
 const cid = computed(() => Number(props.id))
 const cam = computed(() => live.byId.get(cid.value))
 const zones = computed(() => live.zones[cid.value] ?? [])
@@ -34,12 +35,18 @@ watch(cid, () => {
   space.value = null
   void recent.run()
 })
+watch(() => live.violationTick, () => void recent.run())
 
 const hasPk = computed(() => !!cam.value?.modules.includes('parking'))
+const hasYl = computed(() => !!cam.value?.modules.includes('yellow_line'))
+const yellowKinds = ['yellow_1_4', 'yellow_1_10', 'yellow_1_17'] as const
 const health = computed(() => (cam.value?.enabled ? cam.value.health.state : 'disabled'))
-const tone = computed(() => ({ online: 'ok', connecting: 'warn', offline: 'due', disabled: 'off' })[health.value])
-function zoneName(label: string): string {
-  return label
+const tone = computed(() => ({ online: 'ok', connecting: 'warn', offline: 'due', disabled: 'off', error: 'due' })[health.value])
+/** "1.4 · у светофора" is drawn as code + name; a name that only repeats the code is dropped. */
+function zoneName(label: string, kind: string): string {
+  const code = zoneCode(kind)
+  const rest = code ? label.replace(new RegExp(`^${code.replace('.', '\\.')}\\s*[·:-]?\\s*`), '') : label
+  return rest === code ? '' : rest
 }
 </script>
 
@@ -82,6 +89,13 @@ function zoneName(label: string): string {
                 :sessions="live.camSessions(cam.id)"
               />
             </div>
+            <ul v-if="showZones && zones.some((z) => z.kind.startsWith('yellow_'))" class="yl-legend small" :aria-label="t('cameras.legend_title')">
+              <li v-for="k in yellowKinds" :key="k" :title="t(`yl.rule_${k}`)">
+                <ZoneSwatch :kind="k" /><b class="mono">{{ zoneCode(k) }}</b><span class="muted">{{ t(`cameras.legend_${k.slice(7)}`) }}</span>
+              </li>
+              <li><i class="yl-dot count" />{{ t('cameras.legend_count') }}</li>
+              <li><i class="yl-dot due" />{{ t('cameras.legend_due') }}</li>
+            </ul>
             <p class="small muted source-note">{{ t(cam.source_type === 'file' ? 'wall.recorded' : 'shell.live') }}</p>
 
             <section v-if="hasPk" class="section">
@@ -129,8 +143,8 @@ function zoneName(label: string): string {
               <ul v-else class="zlist">
                 <li v-for="z in zones.filter((x) => x.kind !== 'space')" :key="z.id">
                   <ZoneSwatch :kind="z.kind" />
-                  <b class="num">{{ en('zone', z.kind) }}</b>
-                  <span>{{ zoneName(z.label) }}</span>
+                  <b class="num">{{ zoneCode(z.kind) || en('zone', z.kind) }}</b>
+                  <span>{{ zoneName(z.label, z.kind) }}</span>
                   <span v-if="typeof z.params.grace_s === 'number'" class="small muted num">{{ t('geom.limit_s', { n: z.params.grace_s }) }}</span>
                 </li>
                 <li v-if="zones.some((x) => x.kind === 'space')" class="muted small">{{ t('cameras.spaces_n', { n: zones.filter((x) => x.kind === 'space').length }) }}</li>
@@ -147,8 +161,9 @@ function zoneName(label: string): string {
               @receipt="receipt = $event"
             />
             <template v-else>
-              <p v-if="hasPk" class="muted small" >{{ t('pk.pick_space_table') }}</p>
-              <p v-if="!hasPk" class="muted small">{{ t('cameras.no_module_here') }}</p>
+              <YlLedger v-if="hasYl" :camera-id="cam.id" />
+              <p v-if="hasPk" class="muted small" :class="{ sep: hasYl }">{{ t('pk.pick_space_table') }}</p>
+              <p v-if="!hasPk && !hasYl" class="muted small">{{ t('cameras.no_module_here') }}</p>
             </template>
           </aside>
         </div>
@@ -160,6 +175,11 @@ function zoneName(label: string): string {
 
 <style scoped>
 .source-note { margin-top: 8px; }
+.yl-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 0 0; padding: 0; list-style: none; }
+.yl-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.yl-dot { width: 10px; height: 10px; border-radius: 3px; box-shadow: 0 0 0 1px rgb(var(--zone-halo-rgb) / 0.5); }
+.yl-dot.count { background: var(--zone-count); }
+.yl-dot.due { background: var(--zone-due); }
 .title {
   margin-right: auto;
 }

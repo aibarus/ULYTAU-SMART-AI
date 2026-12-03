@@ -19,7 +19,7 @@ def test_ws_rejects_bad_token(api):
     assert e.value.code == 4401
 
 
-def test_ws_receives_tracks_health_events_and_sessions(api):
+def test_ws_receives_tracks_health_events_and_timers(api):
     cam = add_camera(api)
     api.put(f"/api/cameras/{cam['id']}/zones", json=[ROAD_ZONE])
     with api.c.websocket_connect(f"/ws?token={api.token}") as ws:
@@ -29,9 +29,10 @@ def test_ws_receives_tracks_health_events_and_sessions(api):
         d = msg["data"]
         assert d["camera_id"] == cam["id"] and isinstance(d["ts"], float)
         ev = _recv_until(ws, "event")["data"]
-        assert ev["type"] == "zone_enter" and ev["module"] == "parking" and "cls" in ev and "attrs" not in ev
-        sessions = _recv_until(ws, "pk_sessions")["data"]
-        assert sessions["items"] and set(sessions["items"][0]) >= {"zone_id", "track_id", "state"}
+        assert ev["type"] == "zone_enter" and ev["module"] == "yellow_line" and "cls" in ev and "attrs" not in ev
+        timers = _recv_until(ws, "yl_timers")["data"]
+        assert timers["camera_id"] == cam["id"] and timers["items"]
+        assert set(timers["items"][0]) >= {"zone_id", "track_id", "elapsed_s", "limit_s", "state"}
 
 
 def test_tracks_rate_limited(api):

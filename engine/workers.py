@@ -130,6 +130,13 @@ class Engine:
         if self._started:
             return
         _ = self.detector  # load the model before the first frame arrives
+        if os.environ.get("ENABLE_PLATES", "1") != "0":
+            try:   # loads the plate models, or starts their background download; never blocks long
+                from engine.plates import PlateReader
+
+                PlateReader.shared()
+            except Exception:
+                log.exception("plate reader init failed; plates stay off")
         self.sync_cameras()
         self.pool.start()
         self._started = True

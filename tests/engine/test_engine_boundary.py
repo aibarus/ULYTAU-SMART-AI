@@ -63,13 +63,13 @@ def test_roi_uses_boundary_box_only():
 def test_pipeline_drops_tree_before_tracking():
     img = np.zeros((H, W, 3), np.uint8)
     car, tree = det((500, 700, 700, 850)), det((800, 100, 900, 250), 0.9)
-    pipe = CameraPipeline(1, detector=FakeDetector([car, tree]), options=PipelineOptions(plates=False, attributes=False))
+    pipe = CameraPipeline(1, detector=FakeDetector([car, tree]), options=PipelineOptions(plates=False, attributes=False, hires_size=640))
     zones = [zone("boundary", BND)]
     for i in range(4):
         upd = pipe.process(Frame(camera_id=1, ts=i * 0.25, image=img, seq=i), zones)
     assert len(upd.tracks) == 1 and upd.tracks[0].bbox[1] == 700
     # same detections, no boundary: both become tracks (cameras without a boundary are untouched)
-    pipe = CameraPipeline(1, detector=FakeDetector([car, tree]), options=PipelineOptions(plates=False, attributes=False))
+    pipe = CameraPipeline(1, detector=FakeDetector([car, tree]), options=PipelineOptions(plates=False, attributes=False, hires_size=640))
     for i in range(4):
         upd = pipe.process(Frame(camera_id=1, ts=i * 0.25, image=img, seq=i), [])
     assert len(upd.tracks) == 2
@@ -110,3 +110,35 @@ def test_tracker_truck_needs_higher_conf_to_spawn():
     for i in range(6):
         a, _ = tr.update(Frame(1, i * 0.25, np.zeros((4, 4, 3), np.uint8), i), [det((500, 700, 800, 850), 0.45, VehicleClass.truck)])
     assert a == []
+
+
+class FractionDetector:
+    """Returns one car at fixed fractions of whatever image it gets, like a real detector would."""
+
+    def __init__(self):
+        self.sizes = []
+
+    def detect(self, img, size=None, offset=(0, 0), clip=None):
+        h, w = img.shape[:2]
+        self.sizes.append((size, w))
+        return [det((offset[0] + 0.25 * w, offset[1] + 0.5 * h, offset[0] + 0.5 * w, offset[1] + 0.75 * h))]
+
+
+def test_hires_camera_detects_at_832_and_maps_boxes_back():
+    img = np.full((H, W, 3), 90, np.uint8)
+    fd = FractionDetector()
+    pipe = CameraPipeline(1, detector=fd, options=PipelineOptions(plates=False, attributes=False, scene_guard=False))
+    for i in range(4):
+        upd = pipe.process(Frame(camera_id=1, ts=i * 0.25, image=img, seq=i), [])
+    assert fd.sizes[-1] == (832, 832)                      # shrunk to the detection size before the boost
+    x1, y1, x2, y2 = upd.tracks[0].bbox
+    assert abs(x1 - 0.25 * W) < 3 and abs(y1 - 0.5 * H) < 3 and abs(x2 - 0.5 * W) < 3 and abs(y2 - 0.75 * H) < 3
+
+
+def test_small_camera_keeps_640():
+    img = np.full((720, 1280, 3), 90, np.uint8)
+    fd = FractionDetector()
+    pipe = CameraPipeline(1, detector=fd, options=PipelineOptions(plates=False, attributes=False, scene_guard=False))
+    pipe.process(Frame(camera_id=1, ts=0.0, image=img, seq=0), [])
+    assert fd.sizes[-1] == (640, 1280)
+

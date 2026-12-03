@@ -11,9 +11,11 @@ from .models import Setting
 
 DEFAULTS: dict = {
     "language_default": "kk",
-    "modules_enabled": ["parking"],
+    "modules_enabled": ["yellow_line", "parking"],
     "mrp_kzt": 4325,
     "retention_days": 14,
+    "yl": {"grace_1_4": 60, "limit_1_10": 300, "grace_1_17": 30, "congestion_pct": 60,
+           "plate_min_conf": 0.85, "same_car_gap_s": 900, "space_exempt": True},
     "engine": {"workers": 2, "cpu_budget_pct": 80},
     # the computer running the server signs in as admin without a password (LAN still needs one)
     "auth": {"local_auto_login": True},

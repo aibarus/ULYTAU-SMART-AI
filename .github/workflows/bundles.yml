@@ -1,0 +1,31 @@
+# Builds the ready-to-run bundles (Python + all libraries + models preinstalled) for Windows and
+# Linux. Run it from the Actions tab ("Run workflow"), or publish a
+# release to attach them to it.
+name: bundles
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/build_bundle.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.os }}
+          path: bundles/cctv-*.*
+      - if: github.event_name == 'release'
+        shell: bash
+        run: shopt -s nullglob; gh release upload "${{ github.event.release.tag_name }}" bundles/cctv-*.zip bundles/cctv-*.tar.gz --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -19,6 +19,8 @@ from .jobs import JobManager
 from .routes import alerts, cameras, history, system
 from .routes import testing as testing_routes
 from .routes import auth as auth_routes
+from .routes import telegram as telegram_routes
+from .routes import autozones as autozones_routes
 from .runtime import Runtime, discover_modules
 
 log = logging.getLogger("api")
@@ -26,14 +28,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def create_app(data_dir: str | Path = "data", testing: bool = False, *,
-               engine: BaseAdapter | str | None = None,
+               engine: BaseAdapter | None = None,
                module_factories: dict[str, Callable] | None = None,
                console_dir: str | Path | None = None) -> FastAPI:
     """Build the app.
 
     data_dir   where app.db, snapshots/, jobs/ and secret.key live
-    testing    fast password hashing, fake engine unless ENGINE says otherwise, no static console
-    engine     an adapter instance or "real"/"fake" (default: $ENGINE, else real with fake fallback)
+    testing    fast password hashing, no static console
+    engine     an adapter instance (tests pass their own); default: the real engine, or an
+               UnavailableEngine with the reason when it cannot run (models missing, ...)
     module_factories  override module discovery (tests)
     """
     data_dir = Path(data_dir).resolve()
@@ -50,11 +53,8 @@ def create_app(data_dir: str | Path = "data", testing: bool = False, *,
     if root_logger.level > logging.INFO or root_logger.level == logging.NOTSET:
         root_logger.setLevel(logging.INFO)
 
-    if isinstance(engine, BaseAdapter):
-        adapter = engine
-    else:
-        kind = engine if isinstance(engine, str) else (os.environ.get("ENGINE") or ("fake" if testing else None))
-        adapter = make_adapter(kind, fast=testing)
+    # the real engine, or an "unavailable" stand-in that reports why on every camera (never a simulation)
+    adapter = engine if engine is not None else make_adapter()
     ctx.adapter = adapter
     rt = Runtime(ctx, adapter, factories)
     ctx.runtime = rt
@@ -78,7 +78,7 @@ def create_app(data_dir: str | Path = "data", testing: bool = False, *,
     app.state.ctx = ctx
 
     for r in (auth_routes.router, cameras.router, history.router, testing_routes.router, alerts.router,
-              system.router):
+              system.router, telegram_routes.router, autozones_routes.router):
         app.include_router(r)
 
     for name, m in rt.modules.items():
@@ -91,7 +91,7 @@ def create_app(data_dir: str | Path = "data", testing: bool = False, *,
     @app.get("/api/modules")
     def modules_info(_: auth.Principal = Depends(auth.viewer)):
         enabled = ctx.settings.get("modules_enabled", [])
-        return [{"name": n, "loaded": n in rt.modules, "enabled": n in enabled} for n in ("parking",)]
+        return [{"name": n, "loaded": n in rt.modules, "enabled": n in enabled} for n in ("yellow_line", "parking")]
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):

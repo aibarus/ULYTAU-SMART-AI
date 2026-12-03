@@ -1,10 +1,11 @@
 import type { Ref } from 'vue'
 import type {
+  AutoZonesResult, DivideRowResult, Pt,
   AlertChannel, AlertRecord, AlertRule, ApiKey, Camera, CameraGroup, CameraInput, CameraTestResult,
   DiscoveredDevice, FrameOptions, FrameSource, HistoryQuery, Lang, LiveState, ModuleName,
   Category, Occupancy, Page, Preset, RevenuePoint, Role, SessionDTO, SessionQuery, Settings, Snapshot,
-  SystemHealth, Tariff, TestEvent, TestJob, TimelineBucket, UploadedVideo, User, WsMessages,
-  WsType, Zone,
+  SystemHealth, Tariff, TestEvent, TestJob, TimelineBucket, UploadedVideo, User, Violation, ViolationQuery, WsMessages,
+  WsType, YlStats, Zone,
 } from './types'
 
 export type SocketStatus = 'connecting' | 'open' | 'closed'
@@ -57,6 +58,10 @@ export interface Api {
   getZones(cameraId: number): Promise<Zone[]>
   putZones(cameraId: number, zones: Zone[]): Promise<Zone[]>
   copyZones(cameraId: number, toCameraId: number): Promise<void>
+  /** Proposes parking spaces + a boundary from a few live frames; nothing is saved. */
+  autoZones(cameraId: number): Promise<AutoZonesResult>
+  /** Splits a drawn row of stalls (4 corners) into equal stalls in perspective; nothing is saved. */
+  divideRow(cameraId: number, polygon: Pt[], count?: number): Promise<DivideRowResult>
 
   live(): Promise<LiveState>
   socket(): LiveSocket
@@ -66,6 +71,14 @@ export interface Api {
   photoUrl(snapshotId: number, kind: 'frame' | 'car'): string
   prune(olderThanDays: number): Promise<{ deleted: number }>
 
+  violations(q: ViolationQuery): Promise<Page<Violation>>
+  confirmViolation(id: number): Promise<Violation>
+  rejectViolation(id: number, reason: string): Promise<Violation>
+  /** Manual exemption (taxi, route…) set by the operator; null clears it. */
+  setViolationCategory(id: number, category: Category | null): Promise<Violation>
+  evidenceUrl(id: number, lang: Lang): string
+  violationsExportUrl(q: ViolationQuery, lang: Lang): string
+  ylStats(q: { from: number; to: number }): Promise<YlStats>
 
   sessions(q: SessionQuery): Promise<SessionDTO[]>
   session(id: number): Promise<SessionDTO>

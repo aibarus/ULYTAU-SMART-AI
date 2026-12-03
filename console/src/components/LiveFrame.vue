@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api'
-import type { Camera, SessionDTO, TrackDTO, Zone } from '../api/types'
+import type { Camera, SessionDTO, TrackDTO, YlTimer, Zone } from '../api/types'
 import { formatClock, formatKzt, formatTime } from '../lib/format'
-import { gateArrow, labelAnchor, pointsAttr } from '../lib/zones'
+import { centroid, gateArrow, isYellow, labelAnchor, pointsAttr, zigzagPath } from '../lib/zones'
 import { useWords } from '../lib/words'
 import { placeLabels, type LabelIn } from '../lib/overlayLabels'
+import { useLive } from '../stores/live'
 import Icon from './Icon.vue'
 
 const props = withDefaults(defineProps<{
@@ -14,13 +15,18 @@ const props = withDefaults(defineProps<{
   zones: Zone[]
   tracks?: TrackDTO[]
   sessions?: SessionDTO[]
+  /** Yellow-zone timers of this camera; taken from the live store when not given. */
+  timers?: YlTimer[]
+  showYellow?: boolean
   showParking?: boolean
   compact?: boolean
   graceMin?: number
-}>(), { tracks: () => [], sessions: () => [], showParking: true, compact: false, graceMin: 15 })
+}>(), { tracks: () => [], sessions: () => [], timers: undefined, showYellow: true, showParking: true, compact: false, graceMin: 15 })
 
 const { t } = useI18n()
-const { ago } = useWords()
+const { ago, zoneCode } = useWords()
+const liveStore = useLive()
+const ylTimers = computed<YlTimer[]>(() => props.timers ?? liveStore.camTimers(props.camera.id))
 const host = ref<HTMLDivElement | null>(null)
 const hostW = ref(0)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -30,18 +36,15 @@ const frameReady = ref(false)
 const state = computed(() => (props.camera.enabled ? props.camera.health.state : 'disabled'))
 const live = computed(() => state.value === 'online')
 
-// ----- stream size: a small tile gets a scaled-down, slower stream; the detail view gets the full one -----
-const WIDTHS = [480, 960, 1280]
+// ----- stream size: request the tile's CSS width × devicePixelRatio, snapped to the server's steps
+// (viewers of the same step share one encode); the detail view gets a faster stream than wall tiles -----
+const WIDTHS = [320, 480, 640, 960, 1280, 1920]
 const want = ref<number | undefined>(undefined)
 let sized = false
 function pickWidth(): void {
   const h = host.value
-  if (!props.compact) {
-    want.value = undefined
-    return
-  }
   if (!h?.clientWidth) return
-  const px = h.clientWidth * Math.min(window.devicePixelRatio || 1, 1.5)
+  const px = h.clientWidth * Math.min(window.devicePixelRatio || 1, 2)
   const w = WIDTHS.find((x) => x >= px) // undefined: wider than the largest step, take the full frame
   // after the first pick only ever step up: a window resize must not reconnect the stream back and forth
   if (!sized || w === undefined || (want.value !== undefined && w > want.value)) want.value = w
@@ -56,7 +59,7 @@ const fullSize = computed(() => props.camera.frame_size ?? null)
 const retry = ref(0)
 const source = computed(() => api.frameSource(props.camera.id, {
   maxWidth: fullSize.value ? want.value : undefined,
-  fps: props.compact ? 4 : undefined,
+  fps: props.compact ? 5 : 12,
   retry: retry.value,
 }))
 /** Size of the frames actually shown, read from the image only while the camera is online: offline, the
@@ -73,6 +76,7 @@ function readNatural(): void {
 }
 
 const visibleZones = computed(() => props.zones.filter((z) =>
+  (isYellow(z.kind) && props.showYellow) ||
   ((z.kind === 'space' || z.kind === 'gate') && props.showParking) ||
   (z.kind === 'boundary' && !props.compact)))
 
@@ -81,8 +85,25 @@ const sessionBySpace = computed(() => {
   for (const s of props.sessions) if (s.space_zone_id && !s.exit_ts) m.set(s.space_zone_id, s)
   return m
 })
+// ----- yellow lines: the kind is the stroke pattern (1.4 solid, 1.10 dashed, 1.17 zigzag), the colour the state
+const timerByTrack = computed(() => new Map(ylTimers.value.map((x) => [x.track_id, x])))
+const violatingZones = computed(() => new Set(ylTimers.value.filter((x) => x.state === 'violation').map((x) => x.zone_id)))
+/** A yellow zone with a car whose timer runs (not yet a violation) is drawn orange. */
+const countingZones = computed(() => new Set(ylTimers.value.filter((x) => x.state === 'counting').map((x) => x.zone_id)))
+/** Cached zigzag paths: recomputed only when the zones change, not on every tracks message. */
+const zigzags = computed(() => new Map(props.zones.filter((z) => z.kind === 'yellow_1_17').map((z) => [z.id, zigzagPath(z.polygon)])))
+function yellowState(z: Zone): '' | 'count' | 'due' {
+  if (!live.value) return ''
+  return violatingZones.value.has(z.id) ? 'due' : countingZones.value.has(z.id) ? 'count' : ''
+}
+function timerTone(x: YlTimer): string {
+  if (x.state === 'violation') return 'due'
+  if (x.state === 'paused') return 'off'
+  return x.elapsed_s / x.limit_s >= 0.75 ? 'warn' : 'ok'
+}
+
 function zoneTitle(z: Zone): string {
-  return z.label
+  return isYellow(z.kind) ? `${zoneCode(z.kind)} · ${t(`yl.rule_${z.kind}`)} · ${z.label}` : z.label
 }
 
 function zoneClass(z: Zone): string[] {
@@ -90,6 +111,11 @@ function zoneClass(z: Zone): string[] {
   if (z.kind === 'space') {
     const s = sessionBySpace.value.get(z.id)
     if (s) c.push(s.state === 'billable' && s.amount_kzt > 0 ? 'is-paid' : 'is-taken')
+  }
+  if (isYellow(z.kind)) {
+    c.push('yl')
+    const st = yellowState(z)
+    if (st) c.push(`is-${st}`)
   }
   return c
 }
@@ -109,23 +135,31 @@ function sessionOf(tr: TrackDTO): SessionDTO | undefined {
   return undefined
 }
 
+type Relevant = { timer?: YlTimer; session?: SessionDTO }
 const relevant = computed(() => {
-  const m = new Map<number, SessionDTO>()
+  const m = new Map<number, Relevant>()
   if (!live.value) return m
   for (const tr of props.tracks) {
+    const timer = props.showYellow ? timerByTrack.value.get(tr.track_id) : undefined
     const session = props.showParking ? sessionOf(tr) : undefined
-    if (session) m.set(tr.track_id, session)
+    if (timer || session) m.set(tr.track_id, { timer, session })
   }
   return m
 })
 
 function boxTone(tr: TrackDTO): string {
   const r = relevant.value.get(tr.track_id)
-  if (r) return `pk-${sessionTone(r)}`
+  if (r?.timer) return timerTone(r.timer)
+  if (r?.session) return `pk-${sessionTone(r.session)}`
   return tr.speed > 5 ? 'moving' : 'still'
 }
 
-function chipText(s: SessionDTO): string {
+function chipText(r: Relevant): string {
+  if (r.timer) {
+    const el = formatClock(r.timer.elapsed_s)
+    return props.compact || r.timer.state === 'paused' ? el : `${el} / ${formatClock(r.timer.limit_s)}`
+  }
+  const s = r.session!
   return s.state === 'grace' ? formatClock(graceMin.value * 60 - s.duration_s) : formatKzt(s.amount_kzt)
 }
 const graceMin = computed(() => props.graceMin)
@@ -148,16 +182,16 @@ const labels = computed(() => {
     const ch = px(Math.ceil(chipPx * 1.45))
     const x = (tr.bbox[0] + tr.bbox[2]) / 2 - cw / 2
     const top = tr.bbox[1]
-    const tone = sessionTone(r)
+    const tone = r.timer ? timerTone(r.timer) : sessionTone(r.session!)
     items.push({
       key: `c${tr.track_id}`, text, cls: `chip-v tone-${tone}`, fontPx: chipPx,
       spots: [[x, top - ch - px(3)], [x, top + px(3)], [x, top - 2 * ch - px(6)]],
-      force: !props.compact,
+      force: !!r.timer || !props.compact,
     })
   }
   // 2) zone labels where there is room (not on the small wall tiles)
   if (!props.compact) {
-    const order = (z: Zone) => (z.kind === 'gate' ? 1 : 2)
+    const order = (z: Zone) => (isYellow(z.kind) ? 0 : z.kind === 'gate' ? 1 : 2)
     for (const z of [...visibleZones.value].sort((a, b) => order(a) - order(b))) {
       if (z.kind === 'boundary' || z.polygon.length < 2) continue
       if (z.kind === 'space') {
@@ -174,6 +208,16 @@ const labels = computed(() => {
         const text = z.label
         const lh = px(smallPx * 1.45)
         items.push({ key: `z${z.id}`, text, cls: 'zl zl-gate', fontPx: smallPx, spots: [[ax, ay - lh - px(2)], [ax, ay + px(2)]] })
+      } else if (isYellow(z.kind)) {
+        // one chip per yellow zone: above its top corner, else just inside it, else at the centre
+        const [ax, ay] = labelAnchor(z)
+        const [cx, cy] = centroid(z.polygon)
+        const text = zoneCode(z.kind)
+        const st = yellowState(z)
+        const lh = px(smallPx * 1.45)
+        const lw = px(text.length * smallPx * 0.6 + 10)
+        items.push({ key: `z${z.id}`, text, cls: `zl zl-yellow${st ? ` zl-${st}` : ''}`, fontPx: smallPx, force: true,
+          spots: [[ax, ay - lh - px(3)], [ax, ay + px(3)], [cx - lw / 2, cy - lh / 2], [ax - lw - px(3), ay]] })
       }
     }
   }
@@ -265,6 +309,18 @@ watch(live, (on, was) => {
           <polyline :points="pointsAttr(z.polygon)" class="gate-line" vector-effect="non-scaling-stroke" />
           <path :d="gateArrow(z.polygon, String(z.params.in_side ?? 'left'))" class="gate-arrow" vector-effect="non-scaling-stroke" />
         </template>
+        <template v-else-if="isYellow(z.kind)">
+          <!-- dark halo under a strong yellow stroke: reads on asphalt and on light concrete alike (no filters) -->
+          <template v-if="z.kind === 'yellow_1_17'">
+            <polygon :points="pointsAttr(z.polygon)" class="fill no-stroke" />
+            <path :d="zigzags.get(z.id)" class="zig-halo" vector-effect="non-scaling-stroke" />
+            <path :d="zigzags.get(z.id)" class="zig" vector-effect="non-scaling-stroke" />
+          </template>
+          <template v-else>
+            <polygon :points="pointsAttr(z.polygon)" class="halo" vector-effect="non-scaling-stroke" />
+            <polygon :points="pointsAttr(z.polygon)" class="fill" vector-effect="non-scaling-stroke" />
+          </template>
+        </template>
         <template v-else>
           <polygon :points="pointsAttr(z.polygon)" class="fill" vector-effect="non-scaling-stroke" />
         </template>
@@ -288,6 +344,11 @@ watch(live, (on, was) => {
       <template v-if="state === 'connecting'">
         <Icon name="refresh" :size="22" />
         <span class="chip warn">{{ t('health.connecting') }}</span>
+      </template>
+      <template v-else-if="state === 'error' && !imgFailed">
+        <Icon name="unplug" :size="22" />
+        <span class="chip due">{{ t('health.error') }}</span>
+        <span v-if="camera.health.error" class="small">{{ camera.health.error }}</span>
       </template>
       <template v-else-if="state === 'disabled'">
         <Icon name="camera" :size="22" />
@@ -334,6 +395,70 @@ img.layer {
 
 /* Zones and boxes: thin and translucent, so the picture stays the main thing. */
 .fill {
+  stroke-width: 1.5;
+}
+/* Yellow markings are the exception to "thin and translucent": the rule must read on busy video. Strong
+   yellow on a dark halo; the stroke pattern tells the kind (1.4 solid, 1.10 long dashes, 1.17 zigzag), the
+   fill stays light. Colour tells the state: orange while a car is counting, red while a violation is active. */
+.yl {
+  --yl: var(--zone-yellow);
+  --yl-rgb: var(--zone-yellow-rgb);
+}
+.yl.is-count {
+  --yl: var(--zone-count);
+  --yl-rgb: var(--zone-count-rgb);
+}
+.yl.is-due {
+  --yl: var(--zone-due);
+  --yl-rgb: var(--zone-due-rgb);
+}
+.yl .halo,
+.yl .zig-halo {
+  fill: none;
+  stroke: rgb(var(--zone-halo-rgb) / 0.6);
+  stroke-width: 4.5;
+  stroke-linejoin: round;
+}
+.yl .fill {
+  fill: rgb(var(--yl-rgb) / 0.1);
+  stroke: var(--yl);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+}
+.yl.is-count .fill {
+  fill: rgb(var(--yl-rgb) / 0.16);
+}
+.yl.is-due .fill {
+  fill: rgb(var(--yl-rgb) / 0.22);
+  stroke-width: 2.75;
+}
+.z-yellow_1_10 .fill {
+  stroke-dasharray: 14 9;
+}
+.z-yellow_1_10 .halo {
+  stroke-dasharray: 16 7;
+  stroke-dashoffset: 1;
+}
+.yl .fill.no-stroke {
+  stroke: none;
+}
+.yl .zig {
+  fill: none;
+  stroke: var(--yl);
+  stroke-width: 2.25;
+  stroke-linejoin: miter;
+}
+.yl .zig-halo {
+  stroke-linejoin: miter;
+}
+.compact .yl .fill {
+  stroke-width: 1.75;
+}
+.compact .yl .halo,
+.compact .yl .zig-halo {
+  stroke-width: 3.5;
+}
+.compact .yl .zig {
   stroke-width: 1.5;
 }
 
@@ -435,6 +560,20 @@ img.layer {
 }
 .zl-ok {
   color: var(--frame-ok-ink);
+}
+.zl-yellow {
+  background: var(--zone-yellow);
+  color: rgb(var(--zone-halo-rgb));
+  font-family: var(--font-mono);
+  font-weight: var(--weight-bold);
+  box-shadow: 0 0 0 1px rgb(var(--zone-halo-rgb) / 0.6);
+}
+.zl-yellow.zl-count {
+  background: var(--zone-count);
+}
+.zl-yellow.zl-due {
+  background: var(--zone-due);
+  color: #fff;
 }
 .zl-paid,
 .tone-paid {
